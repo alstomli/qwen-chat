@@ -42,7 +42,6 @@ const TEMPORARY_EXEMPTIONS = {
     "src/lib/server.ts",
     "src/lib/supabase/server.ts",
   ],
-  "tests and fixtures": ["tests/**/*.ts"],
 };
 
 const SHARED_UTILITIES = "src/lib/shared/**/*.ts";

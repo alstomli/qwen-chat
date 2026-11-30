@@ -82,7 +82,7 @@ test("temporary outage retains only that model's own last verified limits with h
 
 test("status refresh requests each model separately", async () => {
   const pending: { url: string; resolve: (response: Response) => void }[] = []; const received: Connection[] = [];
-  const fetcher = ((input: unknown) => new Promise<Response>(resolve => pending.push({ url: String(input), resolve }))) as typeof fetch;
+  const fetcher: typeof fetch = input => new Promise<Response>(resolve => pending.push({ url: String(input), resolve }));
   const requests = allModelStatusRequests(value => received.push(value), () => {}, fetcher);
   const refresh = requests.refresh();
   assert.deepEqual(pending.map(p => p.url), ["/api/status?model=4bit", "/api/status?model=bf16"]);
