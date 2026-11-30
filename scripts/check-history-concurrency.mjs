@@ -1,4 +1,3 @@
-// Disposable local PostgreSQL only. No hosted URLs, production dependencies or service credentials.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
@@ -176,7 +175,6 @@ try {
   if(process.env.CHAT_TEST_POSTGRES_EVIDENCE) await writeFile(resolve(process.env.CHAT_TEST_POSTGRES_EVIDENCE),JSON.stringify(evidence,null,2)+'\n');
   console.log(JSON.stringify(evidence,null,2));
 } finally {
-  // Every connection and the generated database belongs exclusively to this run.
   await Promise.allSettled(connections.map(client=>client.end()));
   const cleanup=new Client(config);
   try { await cleanup.connect(); assert.match(database,/^history_qa_\d+_[a-f0-9]{8}$/); await cleanup.query(`drop database if exists ${database} with (force)`); }

@@ -1,4 +1,3 @@
-// Optional real-renderer assertions, called by integration.mjs when CHAT_TEST_PLAYWRIGHT is set.
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 
@@ -31,8 +30,6 @@ export async function checkBrowserTimings(base, authFixture, admissionIs) {
       await page.getByRole('button', { name: 'Send message' }).click();
       if (waitForContent) await page.locator('.message.assistant').getByText(/sample/).waitFor();
     }
-    // A distinct verified account can use the second global slot while this
-    // account's second conversation remains queued.
     const peerContext = await browser.newContext();
     const peerUser = authFixture.users.get('peer-timings@example.com')?.user ?? authFixture.addUser('peer-timings@example.com');
     const peerSession = authFixture.issue(peerUser);
@@ -70,8 +67,6 @@ export async function checkBrowserTimings(base, authFixture, admissionIs) {
     assert.equal(await page.locator('.message.user').getByText('capacity retry prompt', { exact: true }).count(), 1);
     await admissionIs(1, 1);
 
-    // The oldest conversation is still active; stopping it must promote exactly
-    // the queued conversation, without affecting either conversation's timings.
     await inProgress.nth(1).click();
 
     const stopped = page.locator('.request-diagnostics').last();

@@ -1,4 +1,3 @@
-// Local-only release checks. Never contacts Supabase or a deployment service.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -95,7 +94,6 @@ function verifyPackage(directory) {
 }
 
 function preparePackage(destination) {
-  // Use committed blobs rather than arbitrary local files. Packaging dirty code is ambiguous.
   assert(!git('status', '--porcelain', '--untracked-files=normal').toString().trim(), 'Commit/review tracked and untracked changes before preparing a release package');
   const stagingRoot = resolve(root, '.local');
   const output = resolve(root, destination);
