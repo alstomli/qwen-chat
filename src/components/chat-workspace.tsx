@@ -168,7 +168,7 @@ export default function ChatWorkspace({ userId, email, canUseAdvancedSettings }:
   }, []);
   useEffect(() => {
     if (!settings && !deleting) return;
-    const previous = document.activeElement as HTMLElement;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.current?.querySelector<HTMLElement>("button, select, input")?.focus();
     return () => previous?.focus();
   }, [settings, deleting]);
@@ -580,10 +580,10 @@ export default function ChatWorkspace({ userId, email, canUseAdvancedSettings }:
   </div>;
 }
 
+const ELEMENTS_BLOCKED_BEFORE_IMAGE_PRELOAD = ["img"];
 export function MessageMarkdown({ message }: { message: Message }) {
   const metadata = parseWebMetadata(message.webSearch);
-  // Drop images before React creates an img or its automatic image preload.
-  return <ReactMarkdown remarkPlugins={metadata ? [remarkGfm, citationPlugin(metadata.sources)] : [remarkGfm]} disallowedElements={["img"]}
+  return <ReactMarkdown remarkPlugins={metadata ? [remarkGfm, citationPlugin(metadata.sources)] : [remarkGfm]} disallowedElements={ELEMENTS_BLOCKED_BEFORE_IMAGE_PRELOAD}
     components={{
       pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
       a: ({ children, href }) => {
@@ -613,16 +613,20 @@ function CodeBlock({ children }: { children: ReactNode }) {
   const pre = useRef<HTMLPreElement>(null); const [state, setState] = useState("idle");
   return <div className="code-block"><div><span>Code</span><button aria-label="Copy code" onClick={async () => { setState(await copyText(pre.current?.innerText ?? "") ? "copied" : "failed"); setTimeout(() => setState("idle"), 2500); }}>{state === "copied" ? <Check size={13}/> : <Copy size={13}/>} {state === "copied" ? "Copied" : state === "failed" ? "Select code to copy" : "Copy code"}</button></div><pre ref={pre}>{children}</pre></div>;
 }
-async function copyText(text: string) {
-  // Embedded browsers may deny the asynchronous clipboard API. Keep a user-gesture fallback.
+function copyWithSelectionFallback(text: string) {
   const field = document.createElement("textarea");
   field.value = text; field.setAttribute("readonly", ""); field.style.cssText = "position:fixed;left:-9999px;top:0";
-  const previous = document.activeElement as HTMLElement;
+  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   document.body.append(field); field.select();
-  let copied = false;
-  try { copied = document.execCommand("copy"); } catch { /* Try the modern API below. */ }
+  const copied = execCopyCommand();
   field.remove(); previous?.focus();
-  if (copied) return true;
+  return copied;
+}
+function execCopyCommand() {
+  try { return document.execCommand("copy"); } catch { return false; }
+}
+async function copyText(text: string) {
+  if (copyWithSelectionFallback(text)) return true;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
