@@ -1,24 +1,76 @@
 import { parseGeneratedImage } from "./generated-image";
 import { parseSourceMetadata } from "./history-metadata";
 import { parseWebMetadata } from "./web-search";
-import { isModelId } from "./models";
+import { isModelId, type ModelId } from "./models";
+import { isOneOf, isRecord } from "./narrowing";
 import { hasSupportedModels, withModelTags, type Conversation, type Message } from "./storage";
 
 export const CLOUD_CACHE_KEY = "qwen-chat.cloud-history.v1";
 export const HISTORY_NOTICE_KEY = "qwen-chat.history-notice.v1";
 export const CLOUD_MAX_BYTES = 2_000_000;
 export type HistoryUsage = { bytes: number; count: number; maxBytes: number; maxCount: number; paused: boolean };
-export type SaveState = "saved" | "saving" | "pending" | "local" | "oversized" | "conflict" | "deleted" | "expired" | "create_limited";
+export const SAVE_STATES = ["saved", "saving", "pending", "local", "oversized", "conflict", "deleted", "expired", "create_limited"] as const;
+export type SaveState = typeof SAVE_STATES[number];
+const SAVE_STATUSES = ["saved", "conflict", "deleted", "oversized", "paused", "expired", "create_limited"] as const satisfies readonly (SaveState | "paused")[];
+const UNSYNCED_STATES = ["oversized", "conflict", "deleted", "expired", "create_limited", "local"] as const satisfies readonly SaveState[];
+const MESSAGE_ROLES = ["user", "assistant"] as const satisfies readonly Message["role"][];
+const ANSWER_STATES = ["complete", "stopped", "error"] as const satisfies readonly NonNullable<Message["state"]>[];
+const HISTORY_PAGE_SIZE = 20;
+const MESSAGE_PAGE_SIZE = 100;
+const LOAD_FAILED = "Couldn't load this conversation. Try again.";
 export type HistoryEntry = { chat: Conversation; revision: number; loaded: boolean; state: SaveState; createdAt: string; fingerprint?: string; operation?: { id: string; payload: ReturnType<typeof cloudPayload>; revision: number }; deleting?: boolean; mayExistRemotely?: boolean };
 export type HistoryRpc = (name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
+type HistoryRow = { id: string; title: string; updatedAt: number; revision: number; cursor: unknown; model?: ModelId; useAdapter?: boolean };
+type HistoryPage = { title: string; model?: ModelId; useAdapter?: boolean; messages: Message[]; revision: number; totalMessages: number; updatedAt: number };
+type SaveAcknowledgement = { status: "saved"; revision: number; evicted: string[]; usage?: HistoryUsage } | { status: Exclude<typeof SAVE_STATUSES[number], "saved"> };
 
-// Whitelist twice (here and SQL). A streaming placeholder is omitted until its terminal state.
+function hasOnlySupportedModels(value: Record<string, unknown>) {
+  const { model, messages } = value;
+  if (messages !== undefined && !Array.isArray(messages)) return false;
+  return hasSupportedModels({ model, messages });
+}
+function isHistoryUsage(value: unknown): value is HistoryUsage {
+  return isRecord(value) && typeof value.bytes === "number" && typeof value.count === "number"
+    && typeof value.maxBytes === "number" && typeof value.maxCount === "number" && typeof value.paused === "boolean";
+}
+function parseHistoryRow(row: Record<string, unknown>): HistoryRow {
+  const { id, title, updatedAt, revision, cursor, model, useAdapter } = row;
+  if (typeof id !== "string" || typeof title !== "string" || typeof updatedAt !== "number" || typeof revision !== "number") throw new Error("History unavailable");
+  return { id, title, updatedAt, revision, cursor, model: isModelId(model) ? model : undefined, useAdapter: typeof useAdapter === "boolean" ? useAdapter : undefined };
+}
+function parseCloudMessage(value: unknown): Message {
+  if (!isRecord(value) || typeof value.id !== "string" || !isOneOf(MESSAGE_ROLES, value.role) || typeof value.content !== "string") throw new Error(LOAD_FAILED);
+  const { id, content } = value;
+  if (value.role === "user") return { id, role: "user", content, imageName: typeof value.imageName === "string" ? value.imageName : undefined,
+    docsMode: value.docsMode === true ? true : undefined, searchRequested: value.searchRequested === true ? true : undefined };
+  return { id, role: "assistant", content, generatedImage: parseGeneratedImage(value.generatedImage), state: isOneOf(ANSWER_STATES, value.state) ? value.state : undefined,
+    model: isModelId(value.model) ? value.model : undefined, useAdapter: typeof value.useAdapter === "boolean" ? value.useAdapter : undefined,
+    note: typeof value.note === "string" ? value.note : undefined, docsSources: parseSourceMetadata(value.docsSources), webSearch: parseWebMetadata(value.webSearch) };
+}
+function parseHistoryPage(data: Record<string, unknown>, payload: Record<string, unknown>): HistoryPage {
+  const { revision, totalMessages, updatedAt } = data;
+  const { title, model, useAdapter, messages } = payload;
+  if (typeof revision !== "number" || typeof totalMessages !== "number" || typeof updatedAt !== "number"
+    || typeof title !== "string" || !Array.isArray(messages)) throw new Error(LOAD_FAILED);
+  return { title, model: isModelId(model) ? model : undefined, useAdapter: typeof useAdapter === "boolean" ? useAdapter : undefined,
+    messages: messages.map(parseCloudMessage), revision, totalMessages, updatedAt };
+}
+function parseSaveAcknowledgement(data: unknown): SaveAcknowledgement {
+  if (!isRecord(data) || !isOneOf(SAVE_STATUSES, data.status)) throw new Error("Invalid save response");
+  const { status, revision, evicted, usage } = data;
+  if (status !== "saved") return { status };
+  const evictedIds = evicted ?? [];
+  if (typeof revision !== "number" || !Array.isArray(evictedIds) || !evictedIds.every(id => typeof id === "string")) throw new Error("Invalid save response");
+  return { status, revision, evicted: evictedIds, usage: isHistoryUsage(usage) ? usage : undefined };
+}
+const isSavableMessage = (message: Message) => message.role === "user" || message.state;
+
 export function cloudPayload(chat: Conversation): Pick<Conversation, "title" | "model" | "useAdapter" | "messages"> {
   return {
     title: chat.title.slice(0, 160), model: isModelId(chat.model) ? chat.model : undefined,
     useAdapter: typeof chat.useAdapter === "boolean" ? chat.useAdapter : undefined,
-    messages: chat.messages.filter(m => m.role === "user" || m.state).map(m => ({
+    messages: chat.messages.filter(isSavableMessage).map(m => ({
       id: m.id, role: m.role, content: m.content,
       ...(m.role === "user" ? { imageName: m.imageName?.slice(0, 160), docsMode: m.docsMode === true ? true : undefined, searchRequested: m.searchRequested === true ? true : undefined } : {
         generatedImage: parseGeneratedImage(m.generatedImage), state: m.state, model: isModelId(m.model) ? m.model : undefined,
@@ -41,7 +93,6 @@ export function exportHistory(chats: Conversation[], format: "json" | "md") {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Account-scoped, serial writer. UI streaming never awaits database work. */
 export class CloudHistoryStore {
   entries = new Map<string, HistoryEntry>();
   usage: HistoryUsage = { bytes: 0, count: 0, maxBytes: CLOUD_MAX_BYTES, maxCount: 50, paused: false };
@@ -71,22 +122,27 @@ export class CloudHistoryStore {
   async refresh() {
     const epoch = this.mutationEpoch;
     try {
-      const [usage, first] = await Promise.all([this.rpc("chat_history_usage"), this.rpc("list_chat_history", { p_limit: 20 })]);
+      const [usage, first] = await Promise.all([this.rpc("chat_history_usage"), this.rpc("list_chat_history", { p_limit: HISTORY_PAGE_SIZE })]);
       if (this.disposed) return;
       if (usage.error || first.error || !Array.isArray(first.data)) throw new Error("History unavailable");
-      const rows = [...first.data] as (Conversation & { revision: number; cursor: string })[];
-      let page = first.data as typeof rows;
-      while (page.length === 20) {
-        const tail = page.at(-1)!;
-        const next = await this.rpc("list_chat_history", { p_before: tail.cursor, p_before_id: tail.id, p_limit: 20 });
+      const rows: unknown[] = [...first.data];
+      let page: unknown[] = first.data;
+      while (page.length === HISTORY_PAGE_SIZE) {
+        const tail = page.at(-1);
+        if (!isRecord(tail)) throw new Error("History unavailable");
+        const next = await this.rpc("list_chat_history", { p_before: tail.cursor, p_before_id: tail.id, p_limit: HISTORY_PAGE_SIZE });
         if (this.disposed) return;
         if (next.error || !Array.isArray(next.data)) throw new Error("History unavailable");
         page = next.data; rows.push(...page);
       }
-      const supportedRows = rows.filter(hasSupportedModels);
-      // A response that started before any local mutation cannot reconcile newer local state.
-      if (epoch !== this.mutationEpoch) { this.ready = true; this.changed(); return; }
-      this.usage = usage.data as HistoryUsage;
+      const supportedRows: HistoryRow[] = [];
+      for (const row of rows) {
+        if (!isRecord(row)) throw new Error("History unavailable");
+        if (hasOnlySupportedModels(row)) supportedRows.push(parseHistoryRow(row));
+      }
+      const mutatedSinceRequest = epoch !== this.mutationEpoch;
+      if (mutatedSinceRequest) { this.ready = true; this.changed(); return; }
+      if (isHistoryUsage(usage.data)) this.usage = usage.data;
       const ids = new Set(supportedRows.map(r => r.id)); const removed: string[] = [];
       for (const [id, entry] of this.entries) {
         if (entry.revision > 0 && !ids.has(id) && !entry.deleting) {
@@ -98,7 +154,7 @@ export class CloudHistoryStore {
       }
       for (const row of supportedRows) {
         const current = this.entries.get(row.id);
-        if (current?.deleting || current?.operation || this.protectedChat(row.id) || (current && !["saved", "saving"].includes(current.state))) continue;
+        if (current?.deleting || current?.operation || this.protectedChat(row.id) || (current && current.state !== "saved" && current.state !== "saving")) continue;
         if (!current || current.revision < row.revision) {
           this.entries.set(row.id, { chat: withModelTags({ id: row.id, title: row.title, updatedAt: row.updatedAt, messages: [], model: row.model, useAdapter: row.useAdapter }), revision: row.revision, loaded: false, state: "saved", createdAt: new Date(row.updatedAt).toISOString() });
         }
@@ -123,18 +179,19 @@ export class CloudHistoryStore {
     for (let attempt = 0; attempt < 3; attempt++) {
       let offset = 0, revision: number | undefined, result: Conversation | undefined; let changed = false;
       do {
-        const response = await this.rpc("get_chat_history_v2", { p_id: id, p_offset: offset, p_limit: 100 });
+        const response = await this.rpc("get_chat_history_v2", { p_id: id, p_offset: offset, p_limit: MESSAGE_PAGE_SIZE });
         if (this.disposed) return null;
-        if (response.error) throw new Error("Couldn't load this conversation. Try again.");
-        const data = response.data as { payload: ReturnType<typeof cloudPayload>; revision: number; totalMessages: number; updatedAt: number } | null;
-        if (!data) { this.entries.delete(id); this.merge([], [id]); this.persist(); return null; }
-        if (!hasSupportedModels(data.payload)) { this.entries.delete(id); this.merge([], [id]); this.persist(); return null; }
+        if (response.error) throw new Error(LOAD_FAILED);
+        if (!response.data) { this.entries.delete(id); this.merge([], [id]); this.persist(); return null; }
+        if (!isRecord(response.data) || !isRecord(response.data.payload)) throw new Error(LOAD_FAILED);
+        if (!hasOnlySupportedModels(response.data.payload)) { this.entries.delete(id); this.merge([], [id]); this.persist(); return null; }
+        const data = parseHistoryPage(response.data, response.data.payload);
         if (revision !== undefined && revision !== data.revision) { changed = true; break; }
         revision = data.revision;
-        result ??= { id, ...data.payload, messages: [], updatedAt: data.updatedAt };
-        result.messages.push(...data.payload.messages as Message[]); offset += data.payload.messages.length;
+        result ??= { id, title: data.title, model: data.model, useAdapter: data.useAdapter, messages: [], updatedAt: data.updatedAt };
+        result.messages.push(...data.messages); offset += data.messages.length;
         if (offset >= data.totalMessages) break;
-        if (!data.payload.messages.length) throw new Error("Incomplete history page");
+        if (!data.messages.length) throw new Error("Incomplete history page");
       } while (true);
       if (changed) continue;
       const entry = this.entries.get(id);
@@ -159,8 +216,7 @@ export class CloudHistoryStore {
       this.entries.set(chat.id, entry);
     }
     entry.chat = { ...chat, ...payload }; entry.fingerprint = fingerprint;
-    if (["oversized", "conflict", "deleted", "expired", "create_limited", "local"].includes(entry.state)) { this.persist(); return; }
-    // Keep an uncertain/in-flight operation immutable. New snapshots follow its acknowledgement.
+    if (isOneOf(UNSYNCED_STATES, entry.state)) { this.persist(); return; }
     entry.state = this.offline ? "pending" : "saving"; this.persist(); void this.flush();
   }
   async retry() {
@@ -171,7 +227,6 @@ export class CloudHistoryStore {
     const entry = this.entries.get(id); if (!entry) return;
     this.mutationEpoch++;
     if (entry.revision === 0 && !entry.operation && !entry.mayExistRemotely) { this.entries.delete(id); this.persist(); return; }
-    // Finish uncertain creation before deletion; deletion can never race the create.
     entry.deleting = true; entry.state = "saving"; this.persist(); void this.flush();
   }
   private async flush() {
@@ -180,40 +235,38 @@ export class CloudHistoryStore {
     try {
       for (const [id, entry] of this.entries) {
         if (this.disposed) break;
-        if (!["saving", "pending"].includes(entry.state)) continue;
+        if (entry.state !== "saving" && entry.state !== "pending") continue;
         while (true) {
           if (entry.deleting && !entry.operation) {
             const response = await this.rpc("delete_chat", { p_id: id });
             if (this.disposed) return;
             if (response.error) throw new Error("Delete failed");
             this.mutationEpoch++;
-            this.usage = response.data as HistoryUsage; this.entries.delete(id); this.persist(); break;
+            if (isHistoryUsage(response.data)) this.usage = response.data;
+            this.entries.delete(id); this.persist(); break;
           }
           const operation = entry.operation ?? { id: crypto.randomUUID(), payload: cloudPayload(entry.chat), revision: entry.revision };
           entry.operation = operation; entry.mayExistRemotely = true; this.persist();
-          // Do not enqueue a request unless the local outbox is durable.
-          // Chat/inference still works in memory, and explicit Retry can recover storage later.
           if (!this.durable) { entry.state = "pending"; this.changed(); break; }
           const response = await this.rpc("save_chat_v2", { p_id: id, p_payload: operation.payload, p_revision: operation.revision, p_operation: operation.id, p_created_at: entry.createdAt });
           if (this.disposed) return;
           if (response.error) throw new Error("Save failed");
           this.mutationEpoch++;
-          const data = response.data as { status: string; revision?: number; evicted?: string[]; usage?: HistoryUsage };
-          if (!data || !["saved", "conflict", "deleted", "oversized", "paused", "expired", "create_limited"].includes(data.status)) throw new Error("Invalid save response");
+          const data = parseSaveAcknowledgement(response.data);
           if (data.status !== "saved") {
             if (data.status === "paused") { entry.state = "pending"; this.offline = true; this.usage = { ...this.usage, paused: true }; }
-            else { entry.state = data.status as SaveState; entry.operation = undefined; }
+            else { entry.state = data.status; entry.operation = undefined; }
             if (entry.deleting) { entry.operation = undefined; continue; }
             this.persist(); break;
           }
-          entry.revision = data.revision!; entry.operation = undefined;
+          entry.revision = data.revision; entry.operation = undefined;
           if (data.usage) this.usage = data.usage;
-          for (const evicted of data.evicted ?? []) {
+          for (const evicted of data.evicted) {
             const old = this.entries.get(evicted);
             if (old && (old.operation || old.state !== "saved" || this.protectedChat(evicted))) { old.state = "deleted"; old.operation = undefined; }
             else this.entries.delete(evicted);
           }
-          if (data.evicted?.length) { this.merge([], data.evicted.filter(evicted => !this.entries.has(evicted))); this.notify(`Cloud history full. Removed ${data.evicted.length} older conversation${data.evicted.length === 1 ? "" : "s"}.`); }
+          if (data.evicted.length) { this.merge([], data.evicted.filter(evicted => !this.entries.has(evicted))); this.notify(`Cloud history full. Removed ${data.evicted.length} older conversation${data.evicted.length === 1 ? "" : "s"}.`); }
           if (entry.deleting || JSON.stringify(operation.payload) !== entry.fingerprint) { this.persist(); continue; }
           entry.state = "saved"; this.persist(); break;
         }

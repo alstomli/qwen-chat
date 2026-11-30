@@ -27,11 +27,6 @@ const TEMPORARY_EXEMPTIONS = {
     "src/components/request-diagnostics.tsx",
     "src/components/web-sources.tsx",
   ],
-  "cloud history": [
-    "src/lib/cloud-history.ts",
-    "src/lib/use-cloud-history.ts",
-    "src/lib/use-image-jobs.ts",
-  ],
   "UI and storage": [
     "src/components/chat-workspace.tsx",
     "src/components/account-form.tsx",

@@ -12,6 +12,9 @@ async function readResponse(response: Response) {
   if (!response.ok) throw new ImageRequestError(data?.error?.message ?? "The image service is unavailable.", response.status);
   return data;
 }
+function keepOnlyLatestEditReference(references: Map<string, string>, requestId: string, referenceImage: string) {
+  references.clear(); references.set(requestId, referenceImage);
+}
 async function read(url: string, init?: RequestInit) { return readResponse(await fetch(url, { cache: "no-store", ...init })); }
 export function useImageJobs(userId: string, enabled: boolean, chats: Conversation[], setChats: Dispatch<SetStateAction<Conversation[]>>) {
   const [editingAvailable, setEditingAvailable] = useState(false);
@@ -33,9 +36,7 @@ export function useImageJobs(userId: string, enabled: boolean, chats: Conversati
   }, [refresh, userId]);
   const track = useCallback(async (chatId: string, messageId: string, original: GeneratedImage, explicitSubmission = false, referenceImage?: string) => {
     if (!enabled || !ownsImageRequest(userId, original.requestId) || (!original.jobId && !explicitSubmission) || running.current.has(messageId)) return;
-    // Keep only the latest ambiguous edit: each normalized data URL can approach 3 MiB.
-    // Older unknown submissions can be restarted explicitly from their saved source.
-    if (referenceImage && original.mode === "edit") { references.current.clear(); references.current.set(original.requestId, referenceImage); }
+    if (referenceImage && original.mode === "edit") keepOnlyLatestEditReference(references.current, original.requestId, referenceImage);
     const controller = new AbortController(); running.current.set(messageId, controller);
     const signal = controller.signal;
     const note = (text: string) => { if (!signal.aborted) setNotes(current => ({ ...current, [messageId]: text })); };
