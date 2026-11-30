@@ -1,7 +1,13 @@
 "use client";
 import { useState } from "react";
 import { diagnosticValues, diagnosticsCsv, type DiagnosticRecord } from "@/lib/diagnostics";
+import { isRecord } from "@/lib/narrowing";
 import type { RequestTrace } from "@/lib/request-trace";
+
+function sentMessages(sent: Record<string, unknown>) {
+  if (!Array.isArray(sent.messages)) return [];
+  return sent.messages.filter(isRecord).map(message => ({ role: String(message.role), content: message.content, tool_calls: message.tool_calls }));
+}
 
 function TraceInspector({ trace }: { trace: RequestTrace }) {
   const [open, setOpen] = useState(false);
@@ -18,10 +24,10 @@ function TraceInspector({ trace }: { trace: RequestTrace }) {
     {open && [...new Set(trace.records.map(record => record.phase))].map(phase => <details key={phase}>
       <summary>{phase}</summary>
       {trace.records.filter(record => record.phase === phase && record.kind === "request").map((record,index) => {
-        const sent = record.payload.sent as Record<string,unknown>;
-        const messages = sent.messages as {role:string;content:unknown;tool_calls?:unknown}[];
+        const sent = record.payload.sent;
+        if (!isRecord(sent)) return null;
         return <div key={index}>
-          {messages.map((message,i) => <details key={i}><summary>{i+1}. {message.role}</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{typeof message.content === "string" ? message.content : JSON.stringify(message.content,null,2)}{message.tool_calls ? `\n${JSON.stringify(message.tool_calls,null,2)}` : ""}</pre></details>)}
+          {sentMessages(sent).map((message,i) => <details key={i}><summary>{i+1}. {message.role}</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{typeof message.content === "string" ? message.content : JSON.stringify(message.content,null,2)}{message.tool_calls ? `\n${JSON.stringify(message.tool_calls,null,2)}` : ""}</pre></details>)}
           <details><summary>Tools, model and effective settings</summary><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{JSON.stringify({...record.payload,sent:{...sent,messages:undefined}},null,2)}</pre></details>
         </div>;
       })}

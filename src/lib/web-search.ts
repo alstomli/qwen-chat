@@ -1,13 +1,18 @@
 import { isModelId } from "./models";
+import { isOneOf, isRecord } from "./narrowing";
 
-/** Public web-search protocol. Provider credentials and page bodies never enter this module. */
 export const WEB_SEARCH_HEADER = "X-Chat-Web-Search";
 export const WEB_SEARCH_TIMEOUT_MS = 240_000;
 export const WEB_SEARCH_UNAVAILABLE = "Web search is unavailable for this model. Replies use the model without live web evidence.";
-export type WebSearchRequest = { version: 1; mode: "off" | "auto" | "required" };
+const WEB_SEARCH_MODES = ["off", "auto", "required"] as const;
+const WEB_SEARCH_OUTCOMES = ["completed", "failed", "stopped", "interrupted"] as const;
+const WEB_STATUSES = ["planning", "searching", "reading", "answering"] as const;
+const WEB_COMPLETE_OUTCOMES = ["completed", "failed"] as const;
+const WEB_FAILURE_REASONS = ["context_limit", "model_unavailable", "tool_model_unavailable", "invalid_model_response", "invalid_model_usage", "invalid_tool_call", "search_required", "no_web_evidence", "invalid_final_stream", "incomplete_final_stream", "unexpected_final_tool"] as const;
+export type WebSearchRequest = { version: 1; mode: typeof WEB_SEARCH_MODES[number] };
 export type WebSource = { runId: string; sourceId: string; title: string; url: string; retrievedAt: string; evidenceKind: "search" | "page" };
-export type WebSearchMetadata = { version: 1; runId: string; outcome: "completed" | "failed" | "stopped" | "interrupted"; sources: WebSource[] };
-export type WebStatus = "planning" | "searching" | "reading" | "answering";
+export type WebSearchMetadata = { version: 1; runId: string; outcome: typeof WEB_SEARCH_OUTCOMES[number]; sources: WebSource[] };
+export type WebStatus = typeof WEB_STATUSES[number];
 export type WebSearchProfile = { useAdapter: boolean; available: boolean };
 export function parseWebSearchProfiles(value: unknown): WebSearchProfile[] | undefined {
   if (!Array.isArray(value) || value.length < 1 || value.length > 2) return undefined;
@@ -20,22 +25,22 @@ export function parseWebSearchProfiles(value: unknown): WebSearchProfile[] | und
 }
 export function webSearchForProfile(capability: { webSearchProfiles?: WebSearchProfile[]; webSearchAvailable?: boolean }, model: string, useAdapter?: boolean) {
   if (!isModelId(model)) return false;
-  // Each gateway must advertise the requested base/adapter profile explicitly; 4bit has only the base.
-  return capability.webSearchProfiles?.find(p => p.useAdapter === (useAdapter ?? false))?.available === true;
+  const requestedProfile = capability.webSearchProfiles?.find(p => p.useAdapter === (useAdapter ?? false));
+  return requestedProfile?.available === true;
 }
 export type WebEvent = { version: 1; runId: string; sequence: number } & (
   { type: "web-status"; status: WebStatus } | { type: "web-sources"; sources: WebSource[] } |
-  { type: "web-complete"; outcome: "completed" | "failed"; reason?: string });
+  { type: "web-complete"; outcome: typeof WEB_COMPLETE_OUTCOMES[number]; reason?: string });
 const runPattern = /^[a-zA-Z0-9_-]{1,80}$/;
 const sourcePattern = /^S[1-9][0-9]{0,2}$/;
 
 export function validateWebSearch(value: unknown): WebSearchRequest | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid web search selection.");
-  const v = value as Record<string, unknown>;
-  if (Object.keys(v).some(k => !["version", "mode"].includes(k)) || v.version !== 1 || !["off", "auto", "required"].includes(String(v.mode)))
+  if (!isRecord(value)) throw new Error("Invalid web search selection.");
+  const v = value;
+  if (Object.keys(v).some(k => !["version", "mode"].includes(k)) || v.version !== 1 || !isOneOf(WEB_SEARCH_MODES, v.mode))
     throw new Error("Choose a supported web search mode and version.");
-  return v.mode === "off" ? undefined : { version: 1, mode: v.mode as WebSearchRequest["mode"] };
+  return v.mode === "off" ? undefined : { version: 1, mode: v.mode };
 }
 
 export function parseWebSources(value: unknown, runId: string): WebSource[] | undefined {
@@ -56,43 +61,40 @@ export function parseWebSources(value: unknown, runId: string): WebSource[] | un
 }
 
 export function parseWebMetadata(value: unknown): WebSearchMetadata | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const v = value as Record<string, unknown>;
-  if (v.version !== 1 || typeof v.runId !== "string" || !runPattern.test(v.runId) || !["completed", "failed", "stopped", "interrupted"].includes(String(v.outcome))) return undefined;
+  if (!isRecord(value)) return undefined;
+  const v = value;
+  if (v.version !== 1 || typeof v.runId !== "string" || !runPattern.test(v.runId) || !isOneOf(WEB_SEARCH_OUTCOMES, v.outcome)) return undefined;
   const sources = parseWebSources(v.sources, v.runId);
-  return sources ? { version: 1, runId: v.runId, outcome: v.outcome as WebSearchMetadata["outcome"], sources } : undefined;
+  return sources ? { version: 1, runId: v.runId, outcome: v.outcome, sources } : undefined;
 }
 
-/** Per-response registry prevents stale runs, duplicate events, and source-ID rebinding. */
 export function webEventReader() {
   let runId: string | undefined; let sequence = -1; let complete = false; let registry: WebSource[] = [];
   return {
     get complete() { return complete; },
     read(type: string, value: unknown): WebEvent {
-      const v = value as Record<string, unknown> | null;
-      if (!v || v.version !== 1 || typeof v.runId !== "string" || !runPattern.test(v.runId) ||
+      const v = value;
+      if (!isRecord(v) || v.version !== 1 || typeof v.runId !== "string" || !runPattern.test(v.runId) ||
         (runId && runId !== v.runId) || !Number.isSafeInteger(v.sequence) || Number(v.sequence) <= sequence || complete)
         throw new Error("The web search response could not be verified. Please retry.");
       const base = { version: 1 as const, runId: v.runId, sequence: Number(v.sequence) };
       let event: WebEvent;
-      if (type === "web-status" && ["planning", "searching", "reading", "answering"].includes(String(v.status)))
-        event = { ...base, type, status: v.status as WebStatus };
+      if (type === "web-status" && isOneOf(WEB_STATUSES, v.status))
+        event = { ...base, type, status: v.status };
       else if (type === "web-sources") {
         const sources = parseWebSources(v.sources, v.runId);
         if (!sources || registry.some(old => !sources.some(s => s.sourceId === old.sourceId && s.url === old.url)))
           throw new Error("The web search sources could not be verified. Please retry.");
         registry = sources; event = { ...base, type, sources };
-      } else if (type === "web-complete" && ["completed", "failed"].includes(String(v.outcome))) {
+      } else if (type === "web-complete" && isOneOf(WEB_COMPLETE_OUTCOMES, v.outcome)) {
         complete = true;
-        const reasons = ["context_limit","model_unavailable","tool_model_unavailable","invalid_model_response","invalid_model_usage","invalid_tool_call","search_required","no_web_evidence","invalid_final_stream","incomplete_final_stream","unexpected_final_tool"];
-        event = { ...base, type, outcome: v.outcome as "completed" | "failed", ...(v.outcome === "failed" && reasons.includes(String(v.reason)) ? {reason:String(v.reason)} : {}) };
+        event = { ...base, type, outcome: v.outcome, ...(v.outcome === "failed" && isOneOf(WEB_FAILURE_REASONS, v.reason) ? { reason: v.reason } : {}) };
       } else throw new Error("The web search response could not be verified. Please retry.");
       runId = v.runId; sequence = Number(v.sequence); return event;
     },
   };
 }
 
-/** Validate web metadata at the authenticated server boundary before exposing citation links. */
 export function validatedWebStream(stream: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder(); const encoder = new TextEncoder(); const events = webEventReader(); let buffer = "";
   return stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({

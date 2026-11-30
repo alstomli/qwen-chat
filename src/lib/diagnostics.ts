@@ -1,7 +1,10 @@
+import { isRecord } from "./narrowing";
 import { MAX_SESSION_TRACE_BYTES } from "./request-trace";
 import type { RequestTrace } from "./request-trace";
 import type { ChatSettings } from "./chat-settings";
 import { answerModelLabel, type ModelId } from "./models";
+const MAX_RETAINED_DIAGNOSTICS = 100;
+const MAX_FULL_TRACES = 8;
 export const DIAGNOSTICS_HEADER = "X-Chat-Diagnostics";
 export type GatewayTimings = {
   contextFitMs: number | null; upstreamFirstContentMs: number | null;
@@ -37,27 +40,23 @@ export type DiagnosticRecord = {
 const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 export function parseUsage(value: unknown): TokenUsage | null {
-  if (!value || typeof value !== "object") return null;
-  const usage = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
+  const usage = value;
   return count(usage.prompt_tokens) && count(usage.completion_tokens)
     ? { promptTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens } : null;
 }
 
+const isTiming = (value: unknown): value is number | null => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+
 export function parseTimingEvent(value: unknown): GatewayTimingEvent | null {
-  if (!value || typeof value !== "object") return null;
-  const event = value as Record<string, unknown>;
-  if (event.version !== 1 || typeof event.requestId !== "string" || !/^[a-f0-9]{32}$/.test(event.requestId) || !event.timings || typeof event.timings !== "object") return null;
-  const source = event.timings as Record<string, unknown>;
-  const timings = {} as GatewayTimings;
-  for (const key of ["contextFitMs", "upstreamFirstContentMs", "gatewayFirstContentMs", "gatewayTotalMs"] as const) {
-    const value = source[key];
-    if (value !== null && (typeof value !== "number" || !Number.isFinite(value) || value < 0)) return null;
-    timings[key] = value as number | null;
-  }
-  return { version: 1, requestId: event.requestId, timings };
+  if (!isRecord(value)) return null;
+  const event = value;
+  if (event.version !== 1 || typeof event.requestId !== "string" || !/^[a-f0-9]{32}$/.test(event.requestId) || !isRecord(event.timings)) return null;
+  const { contextFitMs, upstreamFirstContentMs, gatewayFirstContentMs, gatewayTotalMs } = event.timings;
+  if (!isTiming(contextFitMs) || !isTiming(upstreamFirstContentMs) || !isTiming(gatewayFirstContentMs) || !isTiming(gatewayTotalMs)) return null;
+  return { version: 1, requestId: event.requestId, timings: { contextFitMs, upstreamFirstContentMs, gatewayFirstContentMs, gatewayTotalMs } };
 }
 
-/** Allowlist metadata so prompts, credentials and arbitrary upstream fields cannot enter exports. */
 export function parseDiagnosticHeader(raw: string | null): GatewayDiagnostic | null {
   if (!raw || raw.length > 4096) return null;
   try {
@@ -115,24 +114,23 @@ export function diagnosticValues(record: DiagnosticRecord) {
 export function diagnosticsCsv(records: DiagnosticRecord[]): string {
   if (!records.length) return "";
   const rows = records.map(diagnosticValues);
-  const keys = Object.keys(rows[0]) as (keyof typeof rows[number])[];
+  const keys = Object.keys(rows[0]);
   const cell = (value: unknown) => {
     let text = value === null ? "" : String(value);
     if (/^[\s]*[=+\-@]/.test(text)) text = "'" + text;
     return '"' + text.replaceAll('"', '""') + '"';
   };
-  return [keys.map(cell).join(","), ...rows.map(row => keys.map(key => cell(row[key])).join(","))].join("\r\n") + "\r\n";
+  return [keys.map(cell).join(","), ...rows.map(row => Object.values(row).map(cell).join(","))].join("\r\n") + "\r\n";
 }
 
-/** Keep summaries for 100 requests; evict oldest full traces visibly by bytes/count. */
 export function retainDiagnostics(records: DiagnosticRecord[]) {
   let total = records.reduce((n,r) => n + (r.trace?.bytes ?? 0),0);
   let count = records.filter(r => r.trace && !r.trace.evicted).length;
   return records.map(r => {
-    if (r.trace && !r.trace.evicted && (total > MAX_SESSION_TRACE_BYTES || count > 8)) {
+    if (r.trace && !r.trace.evicted && (total > MAX_SESSION_TRACE_BYTES || count > MAX_FULL_TRACES)) {
       total -= r.trace.bytes; count--;
       return {...r,trace:{...r.trace,records:[],partial:undefined,bytes:0,complete:false,reason:"session_eviction",evicted:true}};
     }
     return r;
-  }).slice(-100);
+  }).slice(-MAX_RETAINED_DIAGNOSTICS);
 }
