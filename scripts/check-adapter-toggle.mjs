@@ -1,4 +1,3 @@
-// Run against a local app connected to chat_test_fixture.py in adapter mode.
 import assert from 'node:assert/strict';
 const base = process.env.CHAT_ADAPTER_TEST_BASE ?? 'http://127.0.0.1:3003';
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(base).hostname), 'Use a local fixture app only');

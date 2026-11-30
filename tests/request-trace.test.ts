@@ -1,3 +1,4 @@
+import { buildInvalidRecord } from "../src/lib/shared/invalid-record";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -29,15 +30,15 @@ test("trace rejects unsolicited, cross-request, duplicate, malformed and hidden 
   }
   await assert.rejects(new Response(validatedTraceStream(stream(good))).text());
   await assert.rejects(consumeCompletion(stream(good),()=>{}));
-  const malformed={phase:"Chat",kind:"request",payload:{sent:{}}} as TraceEntry;
+  const malformed=buildInvalidRecord<TraceEntry>({phase:"Chat",kind:"request",payload:{sent:{}}});
   await assert.rejects(new Response(validatedTraceStream(stream(frames(malformed).join("")),id)).text());
   const reader=validatedTraceStream(stream(frames(request("x".repeat(9000))).slice(0,1).join("")),id).getReader();
-  await assert.rejects(reader.read(),/Incomplete/); // Unvalidated partial record never leaves the server.
+  await assert.rejects(reader.read(),/Incomplete/,"unvalidated partial record never leaves the server");
 });
 test("browser preserves received partial chunks explicitly on interruption",async()=>{
   const updates:TraceUpdate[]=[];const chunks=frames(request("雪🏓".repeat(5000)));
   await assert.rejects(consumeCompletion(stream(chunks[0]),()=>{},undefined,undefined,undefined,undefined,{requestId:id,onUpdate:u=>updates.push(u)}));
-  assert.ok("partial" in updates[0]);assert.match((updates[0] as {partial:string}).partial,/Planning 1/);
+  const [update]=updates;assert.ok(update&&"partial" in update);assert.match(update.partial,/Planning 1/);
 });
 test("failure carriers preserve exact prompts with bounded expected IDs and no private fields",()=>{
   const value={version:1,requestId:id,records:[request("synthetic")],complete:false,reason:"upstream_failure"};
@@ -48,7 +49,7 @@ test("failure carriers preserve exact prompts with bounded expected IDs and no p
   assert.equal(MAX_TRACE_BYTES,33554432);
 });
 test("trace retention clears evicted partial text and never enters summary CSV or chat storage",()=>{
-  const records=Array.from({length:9},(_,i)=>({id:String(i),trace:{version:1,requestId:id,records:[request("private sentinel")],partial:"private partial",bytes:10,complete:false,reason:"incomplete"}} as DiagnosticRecord));
+  const records=Array.from({length:9},(_,i)=>buildInvalidRecord<DiagnosticRecord>({id:String(i),trace:{version:1,requestId:id,records:[request("private sentinel")],partial:"private partial",bytes:10,complete:false,reason:"incomplete"}}));
   const kept=retainDiagnostics(records);assert.equal(kept[0].trace?.evicted,true);assert.deepEqual(kept[0].trace?.records,[]);assert.equal(kept[0].trace?.partial,undefined);
   const workspace=readFileSync(new URL("../src/components/chat-workspace.tsx",import.meta.url),"utf8");
   assert.match(workspace,/useState\(false\);\s*const \[streamingChats/);assert.match(workspace,/active.useAdapter \?\? false/);assert.match(workspace,/setDraftAdapter\(false\)/);
@@ -59,4 +60,9 @@ test("web validator drains coalesced complete frames before applying pending fra
  const done='event: web-complete\ndata: {"version":1,"runId":"run","sequence":2,"outcome":"completed"}\n\n';
  const text=status+('data: {"choices":[{"delta":{"content":"'+"x".repeat(1000)+'"}}]}\n\n').repeat(400)+done+'data: [DONE]\n\n';
  assert.equal(await new Response(validatedWebStream(stream(text))).text(),text);
+});
+test("array-wrapped phase or kind is rejected instead of coerced to its only member", () => {
+  const good = request("x");
+  for (const bad of [{ ...good, phase: ["Planning 1"] }, { ...good, kind: ["request"] }])
+    assert.throws(() => parseFailureTrace({ version: 1, requestId: id, complete: false, reason: "r", records: [bad] }, id), /Invalid trace record/, "wrapped enum values must not pass as strings");
 });

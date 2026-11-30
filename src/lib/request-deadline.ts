@@ -1,5 +1,5 @@
-/** One route-entry budget, shared by validation, readiness, queueing and streaming. */
 export const HOSTED_CHAT_TIMEOUT_MS = 240_000;
+const PROTOCOL_MINIMUM_SECONDS = 1;
 export class RequestDeadline {
   readonly controller = new AbortController();
   readonly signal = this.controller.signal;
@@ -13,7 +13,6 @@ export class RequestDeadline {
     if (incoming.aborted) this.cancel();
     if (hosted) this.limit(HOSTED_CHAT_TIMEOUT_MS);
   }
-  /** Limits always refer to route entry and may only shorten the existing budget. */
   limit(milliseconds: number) {
     this.expires = Math.min(this.expires, this.started + milliseconds);
     clearTimeout(this.timer);
@@ -25,9 +24,7 @@ export class RequestDeadline {
   remainingSeconds() {
     const remaining = this.expires - performance.now();
     if (remaining <= 0) { this.expire(); throw this.signal.reason; }
-    // The protocol has a one-second minimum. Its rounding never extends this
-    // owner's exact outer deadline, which still aborts all upstream work.
-    return Math.max(1, Math.floor(remaining / 1000));
+    return Math.max(PROTOCOL_MINIMUM_SECONDS, Math.floor(remaining / 1000));
   }
   async run<T>(operation: Promise<T>): Promise<T> {
     if (this.signal.aborted) { operation.catch(() => {}); throw this.signal.reason; }

@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { CloudHistoryStore, cloudPayload, type HistoryEntry, type HistoryRpc, type SaveState } from '../src/lib/cloud-history';
 import type { Conversation } from '../src/lib/storage';
+import { buildInvalidRecord } from '../src/lib/shared/invalid-record';
+import { isRecord } from '../src/lib/narrowing';
 
 type Reply = { data: unknown; error: unknown };
 const deferred = <T>() => { let resolve!: (value: T) => void, reject!: (error: unknown) => void; const promise = new Promise<T>((yes,no) => { resolve=yes; reject=no; }); return {promise,resolve,reject}; };
@@ -37,7 +39,8 @@ test('refresh begun before successful update cannot regress newer acknowledged r
 });
 
 test('refresh omission preserves every unsynced recovery state for export',async()=>{
-  for(const state of ['oversized','conflict','deleted','expired','create_limited','local'] as SaveState[]) {
+  const retainedLocalStates: SaveState[] = ['oversized','conflict','deleted','expired','create_limited','local'];
+  for(const state of retainedLocalStates) {
     const {store}=harness(async name=>({data:name==='list_chat_history'?[]:usage,error:null}));
     const c=chat(); store.entries.set(c.id,snapshot(c,1,state)); await store.refresh();
     assert.equal(store.entries.get(c.id)?.chat.messages[0].content,'hello',`${state} retained`); store.dispose();
@@ -90,7 +93,7 @@ test('repeated sign-out disposal preserves local recovery and clears retry opera
 
 test('payload keeps terminal text and historical metadata but omits unfinished tokens and arbitrary data',async()=>{
   const c=chat(); c.messages.push({id:'stream',role:'assistant',content:'partial'}, {id:'answer',role:'assistant',content:'text',state:'error',note:'secret gateway URL',model:'bf16',useAdapter:false});
-  (c as Conversation & {image:string}).image='base64-image';
+  Object.assign(c,{image:'base64-image'});
   const payload=cloudPayload(c); assert.equal(payload.messages.length,2); assert.ok(!JSON.stringify(payload).includes('partial')); assert.ok(!JSON.stringify(payload).includes('secret gateway')); assert.ok(!JSON.stringify(payload).includes('base64-image'));
 });
 
@@ -149,7 +152,7 @@ test('cloud load, later save and durable restore preserve older source metadata'
   const loaded=await store.load(c.id); assert.ok(loaded);
   assert.equal(loaded.messages[0].docsMode,true); assert.deepEqual(loaded.messages[1].docsSources,sources);
   store.stage({...loaded,title:'Continued older chat'}); await turn();
-  const payload=saved?.p_payload as ReturnType<typeof cloudPayload>;
+  const payload=saved?.p_payload; assert.ok(isRecord(payload)&&Array.isArray(payload.messages));
   assert.equal(payload.messages[0].docsMode,true); assert.deepEqual(payload.messages[1].docsSources,sources);
   const copy=storage.getItem('qa:user:alice'); store.dispose();
   const restored=harness(async()=>({data:null,error:'offline'}));
@@ -162,10 +165,10 @@ test('unknown model cache entries and pending writes never restore or reach the 
   let saves = 0;
   const { store, records } = harness(async name => { if (name === 'save_chat_v2') saves++; return { data: usage, error: null }; });
   const retained = chat(); retained.model = 'bf16';
-  const removed = { ...chat(), model: 'awq' } as unknown as Conversation;
-  const legacyAnswer = { ...chat(), model: 'bf16', messages: [{ id: 'old', role: 'assistant', content: 'old', model: 'awq' }] } as unknown as Conversation;
+  const removed = buildInvalidRecord<Conversation>({ ...chat(), model: 'awq' });
+  const legacyAnswer = buildInvalidRecord<Conversation>({ ...chat(), model: 'bf16', messages: [{ id: 'old', role: 'assistant', content: 'old', model: 'awq' }] });
   const pending = snapshot(chat());
-  pending.operation = { id: randomUUID(), revision: 0, payload: { ...cloudPayload(pending.chat), model: 'awq' } as unknown as ReturnType<typeof cloudPayload> };
+  pending.operation = { id: randomUUID(), revision: 0, payload: buildInvalidRecord<ReturnType<typeof cloudPayload>>({ ...cloudPayload(pending.chat), model: 'awq' }) };
   records.set('qa:user:alice', JSON.stringify([snapshot(retained), snapshot(removed), snapshot(legacyAnswer), pending]));
   store.restore();
   assert.deepEqual([...store.entries.keys()], [retained.id]);
@@ -215,7 +218,53 @@ test('edit history saves and retries use only the versioned writer with intact m
   store.stage(c); await turn(); assert.equal(store.entries.get(c.id)?.state,'pending');
   await store.retry(); await turn();
   assert.deepEqual(calls.map(call => call.name),['save_chat_v2','save_chat_v2']);
-  for (const call of calls) assert.deepEqual((call.args?.p_payload as ReturnType<typeof cloudPayload>).messages[0].generatedImage,c.messages[0].generatedImage);
+  for (const call of calls) { const payload=call.args?.p_payload; assert.ok(isRecord(payload)&&Array.isArray(payload.messages)); assert.deepEqual(payload.messages[0].generatedImage,c.messages[0].generatedImage); }
   assert.equal(calls[0].args?.p_operation,calls[1].args?.p_operation);
   assert.equal(store.entries.get(c.id)?.state,'saved'); store.dispose();
+});
+
+test('a malformed cloud summary row takes history offline without touching local entries', async () => {
+  const c = chat(); const { store } = harness(async name => name === 'list_chat_history'
+    ? { data: [{ id: c.id, title: 'malformed', updatedAt: 1, revision: '2', cursor: new Date().toISOString() }], error: null } : { data: usage, error: null });
+  store.entries.set(c.id, snapshot(c, 1)); await store.refresh();
+  assert.equal(store.offline, true); assert.equal(store.entries.get(c.id)?.revision, 1); assert.equal(store.entries.get(c.id)?.chat.title, 'hello');
+  store.dispose();
+});
+
+test('a malformed usage reply keeps the previous usage while the list still reconciles', async () => {
+  const c = chat(); const { store } = harness(async name => name === 'list_chat_history'
+    ? { data: [{ id: c.id, title: 'listed', updatedAt: 1, revision: 1, cursor: new Date().toISOString(), model: 'bf16' }], error: null } : { data: null, error: null });
+  await store.refresh();
+  assert.equal(store.offline, false); assert.equal(store.usage.count, 0); assert.equal(store.usage.maxCount, 50);
+  assert.equal(store.entries.get(c.id)?.chat.title, 'listed'); store.dispose();
+});
+
+test('cloud summaries with null adapter metadata carry no adapter flag', async () => {
+  const c = chat(); const { store } = harness(async name => name === 'list_chat_history'
+    ? { data: [{ id: c.id, title: 'listed', updatedAt: 1, revision: 1, cursor: new Date().toISOString(), model: 'bf16', useAdapter: null }], error: null } : { data: usage, error: null });
+  await store.refresh();
+  assert.equal(store.entries.get(c.id)?.chat.useAdapter, undefined); assert.equal(store.entries.get(c.id)?.chat.model, 'bf16'); store.dispose();
+});
+
+test('a saved acknowledgement without a revision keeps the operation for an idempotent retry', async () => {
+  const { store } = harness(async name => name === 'save_chat_v2' ? { data: { status: 'saved', evicted: [], usage }, error: null } : { data: usage, error: null });
+  const c = chat(); store.stage(c); await turn();
+  const entry = store.entries.get(c.id);
+  assert.equal(entry?.state, 'pending'); assert.ok(entry?.operation); assert.equal(entry?.revision, 0); assert.equal(store.offline, true);
+  store.dispose();
+});
+
+test('a history page with a malformed message rejects the load without merging it', async () => {
+  const c = chat();
+  const { store, events } = harness(async () => ({ data: { payload: { title: c.title, messages: [{ id: 'u', role: 'user' }] }, revision: 1, totalMessages: 1, updatedAt: 1 }, error: null }));
+  store.entries.set(c.id, { ...snapshot(c), loaded: false, chat: { ...c, messages: [] } });
+  await assert.rejects(store.load(c.id), /load this conversation/);
+  assert.equal(events.merges.length, 0); assert.equal(store.entries.get(c.id)?.loaded, false); store.dispose();
+});
+
+test('a delete acknowledgement with malformed usage still removes the conversation and keeps usage', async () => {
+  const { store } = harness(async () => ({ data: null, error: null }));
+  const c = chat(); store.entries.set(c.id, snapshot(c, 1));
+  await store.remove(c.id); await turn();
+  assert.equal(store.entries.has(c.id), false); assert.equal(store.usage.maxCount, 50); store.dispose();
 });

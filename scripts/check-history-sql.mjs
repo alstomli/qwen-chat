@@ -1,5 +1,3 @@
-// Local PostgreSQL semantics checks. Does not contact Supabase or any hosted service.
-// PGlite is an optional verification dependency; CHAT_TEST_PGLITE accepts its absolute dist/index.js path.
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const { PGlite } = await import(process.env.CHAT_TEST_PGLITE ? pathToFileURL(resolve(process.env.CHAT_TEST_PGLITE)).href : '@electric-sql/pglite');
@@ -168,7 +166,6 @@ await check('the 4-bit history migration is additive: earlier 4bit rows stay int
     const user = await f.addUser(); await f.as(user); const { save, get, usage } = await helpers(f);
     const bf16Id = randomUUID(); assert.equal((await save(bf16Id, chat('bf16 before'))).status, 'saved');
     await assert.rejects(save(randomUUID(), { ...chat(), model: '4bit' }), /Unsupported.*model/i, 'BF16-only cleaner precedes this migration');
-    // An earlier AWQ-era row, written when the original cleaner accepted 4bit.
     const awqId = randomUUID(), awq = chat('awq answer'); awq.model = '4bit'; awq.messages[1].model = '4bit';
     await f.admin();
     await f.db.query('insert into public.chat_history(user_id,id,payload,payload_bytes,last_operation) values ($1,$2,$3,$4,$5)',
@@ -290,7 +287,6 @@ await check('database guard warns350MB, blocks400MB, resumes onlybelow350MB; pau
   try {
     const user=await f.addUser(); const {save,usage}=await helpers(f); await f.as(user);
     const id=randomUUID(); await save(id); const before=await usage(); await f.admin();
-    // Keep the production function body, replacing only PostgreSQL's physical database measurement with a fixture value.
     await f.db.exec('create table public.qa_size(bytes bigint); insert into public.qa_size values(0); create function public.qa_database_bytes() returns bigint language sql as $$select bytes from public.qa_size$$;');
     const original=(await f.db.query("select pg_get_functiondef('public.measure_chat_storage()'::regprocedure) as definition")).rows[0].definition;
     assert.ok(original.includes('pg_catalog.pg_database_size(pg_catalog.current_database())'));

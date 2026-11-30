@@ -7,7 +7,7 @@ The shared domain language for the Qwen chat stack lives in the hub repo, `alsto
 - **Shared glossary**: `GLOSSARY.md` in `llm-inference-server`. With a sibling checkout it is at `../llm-inference-server/GLOSSARY.md`; otherwise read [it on GitHub](https://github.com/alstomli/llm-inference-server/blob/main/GLOSSARY.md). It covers system-wide terms (profile, alias, adapter, acceptance…).
 - **Shared ADRs**: `docs/adr/` in `llm-inference-server`. Read the ones that touch the area you're working in.
 - **This repo's own glossary**: `GLOSSARY.md` at this repo's root, if it exists. It holds terms that exist only in the frontend (for example account and history). It never redefines a shared term.
-- **This repo's decisions**: `docs/adr-account-quotas.md`, `docs/adr-cloud-history.md` and `docs/generated-image-adr.md`. New decisions go in `docs/adr/` here, numbered from `0001`.
+- **This repo's decisions**: `docs/adr/0001-*.md` through `docs/adr/0008-*.md`. New decisions go in `docs/adr/` here, numbered from `0009`.
 
 If any of these files don't exist, **proceed silently**. The `/domain-modeling` skill creates them lazily when terms or decisions actually get resolved.
 

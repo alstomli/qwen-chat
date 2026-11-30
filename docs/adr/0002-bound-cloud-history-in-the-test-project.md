@@ -1,4 +1,4 @@
-# Bounded cloud history for the test project
+# Bound cloud history in the test project
 
 Status: accepted for implementation; hosted rollout is separate.
 
@@ -62,3 +62,34 @@ database size and monthly egress separately; bounded storage does not bound
 repeated downloads. Paginated reads, caching, and focus-based refresh reduce
 traffic. Free-tier service restrictions remain possible if provider quotas are
 exhausted. See the operations runbook for guard thresholds and release checks.
+
+## Client writer
+
+Each account has one serial writer in the browser. Streaming never awaits it:
+only the unfinished answer changes while tokens arrive, so the client stages a
+snapshot at prompt and terminal-answer checkpoints and omits an answer from the
+payload until it reaches a terminal state.
+
+A save operation that is in flight or whose outcome is uncertain is immutable.
+Retries resend the same operation ID and payload, and newer snapshots wait for
+its acknowledgement, so the server's idempotency check can recognise a retried
+write. Deleting a conversation whose creation is uncertain first finishes that
+creation, so a delayed create can never race and resurrect the deletion. A list
+response that started before a local mutation does not reconcile the newer
+local state.
+
+The writer sends a request only while the local outbox is durable. When browser
+storage is denied, chatting continues in memory and an explicit retry recovers.
+Storage is reached lazily from inside the writer's error handling for the same
+reason: denied storage must never prevent chatting. Every RPC carries the token
+of the account whose session was just checked, so a shared client that switches
+accounts cannot write into the other account's history.
+
+The payload whitelist lives twice, in the TypeScript serializer and in the SQL
+cleaner. `tests/cloud-history-whitelist.test.ts` reads both and fails when their
+fields, fixed reply notes or model IDs differ.
+
+RPC responses are checked before use. A malformed list row takes history
+offline without changing local entries; a malformed usage value is ignored; a
+malformed save acknowledgement keeps the operation for an idempotent retry; and
+a malformed history page fails the load without merging any of it.

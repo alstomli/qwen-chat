@@ -1,20 +1,22 @@
+import { isRecord } from "./narrowing";
 import { traceEventReader, type TraceUpdate } from "./request-trace";
 import { validateSettings, jsonBytes, type ChatSettings } from "./chat-settings";
 import { parseUsage, parseTimingEvent, type GatewayTimingEvent, type TokenUsage } from "./diagnostics";
 import { hasAdapter, parseModelId, type ModelId } from "./models";
 import { IMAGE_ADAPTER_ERROR, validateImageInput } from "./image-input";
 import { validateWebSearch, webEventReader, type WebEvent, type WebSearchRequest } from "./web-search";
+const ignoreUnusableTiming = () => {};
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type ChatInput = { model: ModelId; useAdapter?: boolean; messages: ChatMessage[]; max_tokens: number; temperature: number; settings: ChatSettings; image?: string; webSearch?: WebSearchRequest };
 
 export function validateInput(value: unknown): ChatInput {
-  if (!value || typeof value !== "object") throw new Error("Please send a message.");
-  const data = value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error("Please send a message.");
+  const data = value;
   const webSearch = validateWebSearch(data.webSearch);
   const model = parseModelId(data.model);
   if (data.useAdapter !== undefined && (!hasAdapter(model) || typeof data.useAdapter !== "boolean"))
     throw new Error("Adapter selection must be a boolean for the BF16 model.");
-  const useAdapter = data.useAdapter as boolean | undefined;
+  const useAdapter = typeof data.useAdapter === "boolean" ? data.useAdapter : undefined;
   if (Object.hasOwn(data, "docsMode") || Object.hasOwn(data, "docsPassages"))
     throw new Error("Docs mode has been removed. Send a regular chat request without docsMode or docsPassages.");
   let image: string | undefined;
@@ -26,11 +28,12 @@ export function validateInput(value: unknown): ChatInput {
   if (!Array.isArray(data.messages) || !data.messages.length || data.messages.length > 800)
     throw new Error("Start a new conversation or send fewer messages.");
   const messages = data.messages.map((item: unknown, index: number): ChatMessage => {
-    if (!item || typeof item !== "object") throw new Error("Invalid conversation.");
-    const m = item as Record<string, unknown>;
-    if (m.role !== (index % 2 === 0 ? "user" : "assistant") || typeof m.content !== "string" || !m.content.trim())
+    if (!isRecord(item)) throw new Error("Invalid conversation.");
+    const m = item;
+    const role = index % 2 === 0 ? "user" : "assistant";
+    if (m.role !== role || typeof m.content !== "string" || !m.content.trim())
       throw new Error("Conversation messages must alternate between you and the assistant.");
-    return { role: m.role as ChatMessage["role"], content: m.content };
+    return { role, content: m.content };
   });
   if (messages.at(-1)?.role !== "user") throw new Error("The last message must be yours.");
   const settings = validateSettings(data.settings);
@@ -51,7 +54,6 @@ export function validateInput(value: unknown): ChatInput {
   return input;
 }
 
-/** Decode SSE across arbitrary network boundaries, including split UTF-8 characters. */
 export async function consumeCompletion(
   stream: ReadableStream<Uint8Array>, onDelta: (text: string) => void,
   onFinish?: (reason: string) => void,
@@ -80,7 +82,7 @@ export async function consumeCompletion(
       return;
     }
     if (eventName === "chat-timing") {
-      try { const timing = parseTimingEvent(JSON.parse(data)); if (timing) onTiming?.(timing); } catch { /* Optional metadata cannot break the answer. */ }
+      try { const timing = parseTimingEvent(JSON.parse(data)); if (timing) onTiming?.(timing); } catch { ignoreUnusableTiming(); }
       return;
     }
     if (data === "[DONE]") {

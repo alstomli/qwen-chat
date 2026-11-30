@@ -3,11 +3,12 @@ import { serverAuth } from "@/lib/supabase/server";
 import { isVerifiedGoogleUser } from "@/lib/google-user";
 import { registrationAvailable } from "@/lib/registration";
 
+const fallThroughToRetryablePage = () => {};
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  // Preserve the browser's cookie host when Next normalizes localhost in dev.
-  const origin = new URL(`${url.protocol}//${request.headers.get("host") ?? url.host}`).origin;
-  const destination = (path: string) => NextResponse.redirect(new URL(path, origin), {
+  const browserFacingOrigin = new URL(`${url.protocol}//${request.headers.get("host") ?? url.host}`).origin;
+  const destination = (path: string) => NextResponse.redirect(new URL(path, browserFacingOrigin), {
     headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
   });
   const code = url.searchParams.get("code");
@@ -25,7 +26,6 @@ export async function GET(request: Request) {
         await supabase.auth.signOut({ scope: "local" });
       }
     }
-  } catch { /* Failed exchanges and auth outages return a retryable local page. */ }
-  // No caller-controlled next URL or provider error text is reflected.
+  } catch { fallThroughToRetryablePage(); }
   return failedDestination();
 }

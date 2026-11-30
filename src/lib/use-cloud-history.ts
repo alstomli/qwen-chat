@@ -14,15 +14,14 @@ export function useCloudHistory(userId: string, authenticated: boolean, loaded: 
   const [, render] = useState(0);
   useEffect(() => {
     if (!loaded || !authenticated) return;
-    // Access storage inside controller try/catch: denied storage must never prevent chatting.
-    const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value), removeItem: (key: string) => localStorage.removeItem(key) };
-    const current = new CloudHistoryStore(accountStorageKey(CLOUD_CACHE_KEY, userId), storage,
+    const lazyLocalStorage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value), removeItem: (key: string) => localStorage.removeItem(key) };
+    const current = new CloudHistoryStore(accountStorageKey(CLOUD_CACHE_KEY, userId), lazyLocalStorage,
       async (name, args) => {
         const client = browserAuth();
         const { data } = await client.auth.getSession();
         if (current.disposed || data.session?.user.id !== userId) throw new Error("Account changed");
-        // Pin this request to the checked account even if the shared client switches accounts.
-        return await client.rpc(name, args).setHeader("Authorization", `Bearer ${data.session.access_token}`).abortSignal(AbortSignal.timeout(15_000));
+        const pinnedToCheckedAccount = `Bearer ${data.session.access_token}`;
+        return await client.rpc(name, args).setHeader("Authorization", pinnedToCheckedAccount).abortSignal(AbortSignal.timeout(15_000));
       }, () => render(n => n + 1), (incoming, removed = []) => {
         setChats(previous => {
           const additions = new Map(incoming.map(chat => [chat.id, chat]));
@@ -47,8 +46,8 @@ export function useCloudHistory(userId: string, authenticated: boolean, loaded: 
       const imagesMarker = chat.messages.filter(message => message.generatedImage).map(message => `${message.id}:${JSON.stringify(message.generatedImage)}`).join("|");
       const marker = `${imagesMarker}:${chat.messages.length}:${last?.id}:${last?.state ?? "streaming"}:${chat.model}:${chat.useAdapter}`;
       checkpoints.current.set(chat.id, { chat, marker });
-      // Streaming changes only the unfinished assistant's content. Serialize at prompt/terminal checkpoints.
-      if (previous?.marker === marker) continue;
+      const reachedPromptOrTerminalCheckpoint = previous?.marker !== marker;
+      if (!reachedPromptOrTerminalCheckpoint) continue;
       store.current.stage(chat);
     }
   }, [chats, loaded, authenticated, legacyIds]);
