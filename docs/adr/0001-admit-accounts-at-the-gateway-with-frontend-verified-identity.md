@@ -1,4 +1,4 @@
-# Decision: trusted account admission at the gateway
+# Admit accounts at the gateway using the frontend-verified user ID
 
 Status: accepted for this change; no deployment performed.
 
