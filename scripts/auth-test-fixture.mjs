@@ -1,5 +1,3 @@
-// External HTTP fixture only. App code always uses the real Supabase SDK.
-// Emulates the OAuth redirect/code boundary, including a one-use PKCE challenge.
 import { createServer } from 'node:http';
 import { randomUUID, createHash } from 'node:crypto';
 export async function startAuthFixture(port = 18005) {

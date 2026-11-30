@@ -1,4 +1,3 @@
-// UI transport checks use the external auth/history HTTP fixture, never hosted Supabase.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -76,7 +75,6 @@ export async function checkCloudHistory(base, fixture) {
     assert.equal(await page.getByRole('switch', { name: /Runpod Docs/ }).count(), 0);
     assert.equal(rows().has(legacyId), false);
 
-    // The same Google account can enter while admission is full; a new identity cannot.
     fixture.setRegistrationAvailable(false);
     fixture.setNextIdentity(`rejected-${suffix}@example.com`); await stranger.goto(`${base}/sign-in`);
     await stranger.getByText('Registration is full. Existing users can still sign in.').waitFor();
@@ -93,7 +91,6 @@ export async function checkCloudHistory(base, fixture) {
     const saveCount = fixture.historyCalls.filter(call => call.rpc === 'save_chat' && call.userId === userId).length - beforeSaves;
     assert.equal(saveCount, 2, 'A prompt and terminal answer should save twice; token chunks must not write history');
     assert.equal(rows().has(legacyId), false, 'Legacy browser data was uploaded');
-    // Focus refresh discovers cloud chats in a second isolated browser profile.
     await device.evaluate(() => window.dispatchEvent(new Event('focus')));
     await device.getByRole('button', { name: online, exact: true }).waitFor();
     await device.getByRole('button', { name: online, exact: true }).click();
@@ -104,7 +101,6 @@ export async function checkCloudHistory(base, fixture) {
     assert.equal(await stranger.getByRole('button', { name: online, exact: true }).count(), 0);
     assert.equal(await stranger.getByRole('button', { name: legacy, exact: true }).count(), 0);
 
-    // A history outage cannot block model inference; retry uploads the durable account-local outbox.
     fixture.setHistoryFailure(true); await send(offline);
     await page.getByText('Saved on this browser · Sync pending', { exact: true }).waitFor();
     assert.equal([...rows().values()].some(row => row.payload.title === offline), false);

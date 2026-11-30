@@ -43,7 +43,6 @@ export async function checkAccounts(base, fixture, admissionIs) {
       assert.equal((await context.request.get(base + '/api/status')).status(), 401);
       await page.goto(base); assert.equal(new URL(page.url()).pathname, '/sign-in');
     }
-    // A new Google identity creates an account; the external fixture validates PKCE.
     await login('new@example.com');
     const id = fixture.users.get('new@example.com').user.id;
     await page.evaluate(({ id }) => {

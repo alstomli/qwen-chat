@@ -70,9 +70,9 @@ Optional browser checks use `CHAT_TEST_PLAYWRIGHT` with an installed Playwright 
 ## Operations and design
 
 - [Accounts and Google sign-in](docs/accounts.md), [branding rollout](docs/branding-rollout.md), and the app's [privacy page](src/app/privacy/page.tsx).
-- [Cloud history runbook and migration order](docs/cloud-history-operations.md), [history design](docs/adr-cloud-history.md), and [quota trust boundary](docs/adr-account-quotas.md).
+- [Cloud history runbook and migration order](docs/cloud-history-operations.md), [history design](docs/adr/0002-bound-cloud-history-in-the-test-project.md), and [quota trust boundary](docs/adr/0001-admit-accounts-at-the-gateway-with-frontend-verified-identity.md).
 - [Request diagnostics](docs/request-diagnostics.md) and [manual responsiveness worksheet](docs/responsiveness-pilot.md).
-- [Generated-image design](docs/generated-image-adr.md), [image operations](docs/image-generation.md), and [web search](docs/web-search.md).
+- [Generated-image design](docs/adr/0003-generate-images-with-flux2-dev-behind-a-dedicated-backend.md), [image operations](docs/image-generation.md), and [web search](docs/web-search.md).
 - Backend [current runtime snapshot](https://github.com/alstomli/llm-inference-server/blob/569575164c2d1f165cdbc151df7e684ccad72040/deployments/qwen-bf16/CURRENT.md) and [Go gateway operations](https://github.com/alstomli/llm-inference-server/blob/main/docs/GATEWAY-GO.md).
 
 The backend owns model startup, authenticated gateway/metrics exposure, immutable image releases, and rollback. Do not copy historical Pod endpoints or old image tags into new deployments. Deploy compatible gateways and database migrations before activating a dependent frontend; check actual target state before applying changes. Source changes and local tests do not apply hosted SQL, publish images, restart Pods or deploy the frontend.

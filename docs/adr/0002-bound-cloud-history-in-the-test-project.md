@@ -1,4 +1,4 @@
-# Bounded cloud history for the test project
+# Bound cloud history in the test project
 
 Status: accepted for implementation; hosted rollout is separate.
 

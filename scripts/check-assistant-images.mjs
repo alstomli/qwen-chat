@@ -1,5 +1,3 @@
-// Local-only regression: real auth SDK/API proxy/UI, fake auth and streamed gateway.
-// CHAT_TEST_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs node scripts/check-assistant-images.mjs
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -25,10 +23,12 @@ let app, browser, auth, gateway, activeStream, logs = '';
 const payloads = [];
 const tick = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+const passesOrNotReadyYet = async test => { try { return Boolean(await test()); } catch { return false; } };
+
 async function waitFor(test, label) {
   for (let attempt = 0; attempt < 120; attempt++) {
     if (app?.exitCode != null) throw new Error('Local app exited');
-    try { if (await test()) return; } catch { /* Wait for local startup/state. */ }
+    if (await passesOrNotReadyYet(test)) return;
     await tick(250);
   }
   throw new Error('Timed out: ' + label);
@@ -44,7 +44,6 @@ function advanceStream(index) {
 }
 
 async function checkBrowser(bypassCSP) {
-  // Repeat with CSP bypassed to prove the renderer itself prevents requests/preloads.
   const context = await browser.newContext({ bypassCSP });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
   const page = await context.newPage();
@@ -82,7 +81,6 @@ async function checkBrowser(bypassCSP) {
     assert.equal(await page.locator('img[src="/google-g.png"]').evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }), true);
     auth.setNextIdentity('test@example.com');
     await page.getByRole('button', { name: 'Continue with Google', exact: true }).click();
-    // Wait for hydrated BF16 capabilities before attaching an image.
     await waitFor(() => statuses.some(status => status.model === 'bf16' && status.ready), 'hydrated model capabilities');
     assert.equal(await page.getByRole('combobox', { name: 'Model', exact: true }).count(), 0);
     await page.locator('button[aria-label="Attach image"]:not(:disabled)').waitFor();
@@ -133,7 +131,6 @@ async function checkBrowser(bypassCSP) {
     console.log(`PASS: ${bypassCSP ? 'CSP bypassed' : 'CSP enforced'}: staged SSE/reloaded images absent, no preloads/probe requests; previews, links, tables, code/copy preserved`);
 
     if (!bypassCSP) {
-      // Verify the header also blocks an accidentally introduced external image.
       const blocked = page.waitForEvent('requestfailed', { predicate: request => request.url() === tracker + '&csp=true' });
       const violation = await page.evaluate(url => new Promise((resolve, reject) => {
         const timer = setTimeout(() => { document.removeEventListener('securitypolicyviolation', onViolation); reject(new Error('No image CSP violation received')); }, 5000);
