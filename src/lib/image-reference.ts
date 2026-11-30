@@ -7,10 +7,9 @@ export const IMAGE_REQUEST_MAX_BYTES = 4 * 1024 * 1024 + 16 * 1024;
 export type ImageReference = { sourceImageId: string; dataUrl: string };
 export function referenceEditingAvailable(value: unknown) {
   if (!isRecord(value)) return false;
-  const v = value;
-  return v.enabled === true && v.version === 1 && v.maxReferenceImages === 1 && v.width === REFERENCE_SIZE && v.height === REFERENCE_SIZE
-    && v.maxImageBytes === REFERENCE_MAX_BYTES && v.maxRequestBytes === IMAGE_REQUEST_MAX_BYTES
-    && Array.isArray(v.mimeTypes) && v.mimeTypes.includes("image/png") && v.mimeTypes.includes("image/jpeg");
+  return value.enabled === true && value.version === 1 && value.maxReferenceImages === 1 && value.width === REFERENCE_SIZE && value.height === REFERENCE_SIZE
+    && value.maxImageBytes === REFERENCE_MAX_BYTES && value.maxRequestBytes === IMAGE_REQUEST_MAX_BYTES
+    && Array.isArray(value.mimeTypes) && value.mimeTypes.includes("image/png") && value.mimeTypes.includes("image/jpeg");
 }
 
 export async function prepareImageReference(blob: Blob, sourceImageId: string, signal: AbortSignal): Promise<ImageReference> {

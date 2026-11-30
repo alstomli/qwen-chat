@@ -1,5 +1,5 @@
 import { isModelId } from "./models";
-import { isOneOf, isRecord } from "./narrowing";
+import { hasOnlyKeys, isOneOf, isRecord } from "./narrowing";
 
 export const WEB_SEARCH_HEADER = "X-Chat-Web-Search";
 export const WEB_SEARCH_TIMEOUT_MS = 240_000;
@@ -37,10 +37,9 @@ const sourcePattern = /^S[1-9][0-9]{0,2}$/;
 export function validateWebSearch(value: unknown): WebSearchRequest | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) throw new Error("Invalid web search selection.");
-  const v = value;
-  if (Object.keys(v).some(k => !["version", "mode"].includes(k)) || v.version !== 1 || !isOneOf(WEB_SEARCH_MODES, v.mode))
+  if (!hasOnlyKeys(value, ["version", "mode"]) || value.version !== 1 || !isOneOf(WEB_SEARCH_MODES, value.mode))
     throw new Error("Choose a supported web search mode and version.");
-  return v.mode === "off" ? undefined : { version: 1, mode: v.mode };
+  return value.mode === "off" ? undefined : { version: 1, mode: value.mode };
 }
 
 export function parseWebSources(value: unknown, runId: string): WebSource[] | undefined {
@@ -62,10 +61,9 @@ export function parseWebSources(value: unknown, runId: string): WebSource[] | un
 
 export function parseWebMetadata(value: unknown): WebSearchMetadata | undefined {
   if (!isRecord(value)) return undefined;
-  const v = value;
-  if (v.version !== 1 || typeof v.runId !== "string" || !runPattern.test(v.runId) || !isOneOf(WEB_SEARCH_OUTCOMES, v.outcome)) return undefined;
-  const sources = parseWebSources(v.sources, v.runId);
-  return sources ? { version: 1, runId: v.runId, outcome: v.outcome, sources } : undefined;
+  if (value.version !== 1 || typeof value.runId !== "string" || !runPattern.test(value.runId) || !isOneOf(WEB_SEARCH_OUTCOMES, value.outcome)) return undefined;
+  const sources = parseWebSources(value.sources, value.runId);
+  return sources ? { version: 1, runId: value.runId, outcome: value.outcome, sources } : undefined;
 }
 
 export function webEventReader() {
@@ -73,24 +71,23 @@ export function webEventReader() {
   return {
     get complete() { return complete; },
     read(type: string, value: unknown): WebEvent {
-      const v = value;
-      if (!isRecord(v) || v.version !== 1 || typeof v.runId !== "string" || !runPattern.test(v.runId) ||
-        (runId && runId !== v.runId) || !Number.isSafeInteger(v.sequence) || Number(v.sequence) <= sequence || complete)
+      if (!isRecord(value) || value.version !== 1 || typeof value.runId !== "string" || !runPattern.test(value.runId) ||
+        (runId && runId !== value.runId) || !Number.isSafeInteger(value.sequence) || Number(value.sequence) <= sequence || complete)
         throw new Error("The web search response could not be verified. Please retry.");
-      const base = { version: 1 as const, runId: v.runId, sequence: Number(v.sequence) };
+      const base = { version: 1 as const, runId: value.runId, sequence: Number(value.sequence) };
       let event: WebEvent;
-      if (type === "web-status" && isOneOf(WEB_STATUSES, v.status))
-        event = { ...base, type, status: v.status };
+      if (type === "web-status" && isOneOf(WEB_STATUSES, value.status))
+        event = { ...base, type, status: value.status };
       else if (type === "web-sources") {
-        const sources = parseWebSources(v.sources, v.runId);
+        const sources = parseWebSources(value.sources, value.runId);
         if (!sources || registry.some(old => !sources.some(s => s.sourceId === old.sourceId && s.url === old.url)))
           throw new Error("The web search sources could not be verified. Please retry.");
         registry = sources; event = { ...base, type, sources };
-      } else if (type === "web-complete" && isOneOf(WEB_COMPLETE_OUTCOMES, v.outcome)) {
+      } else if (type === "web-complete" && isOneOf(WEB_COMPLETE_OUTCOMES, value.outcome)) {
         complete = true;
-        event = { ...base, type, outcome: v.outcome, ...(v.outcome === "failed" && isOneOf(WEB_FAILURE_REASONS, v.reason) ? { reason: v.reason } : {}) };
+        event = { ...base, type, outcome: value.outcome, ...(value.outcome === "failed" && isOneOf(WEB_FAILURE_REASONS, value.reason) ? { reason: value.reason } : {}) };
       } else throw new Error("The web search response could not be verified. Please retry.");
-      runId = v.runId; sequence = Number(v.sequence); return event;
+      runId = value.runId; sequence = Number(value.sequence); return event;
     },
   };
 }

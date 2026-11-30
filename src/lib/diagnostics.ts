@@ -41,20 +41,18 @@ const count = (value: unknown): value is number => typeof value === "number" && 
 
 export function parseUsage(value: unknown): TokenUsage | null {
   if (!isRecord(value)) return null;
-  const usage = value;
-  return count(usage.prompt_tokens) && count(usage.completion_tokens)
-    ? { promptTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens } : null;
+  return count(value.prompt_tokens) && count(value.completion_tokens)
+    ? { promptTokens: value.prompt_tokens, outputTokens: value.completion_tokens } : null;
 }
 
-const isTiming = (value: unknown): value is number | null => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+const isOptionalDuration = (value: unknown): value is number | null => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
 
 export function parseTimingEvent(value: unknown): GatewayTimingEvent | null {
   if (!isRecord(value)) return null;
-  const event = value;
-  if (event.version !== 1 || typeof event.requestId !== "string" || !/^[a-f0-9]{32}$/.test(event.requestId) || !isRecord(event.timings)) return null;
-  const { contextFitMs, upstreamFirstContentMs, gatewayFirstContentMs, gatewayTotalMs } = event.timings;
-  if (!isTiming(contextFitMs) || !isTiming(upstreamFirstContentMs) || !isTiming(gatewayFirstContentMs) || !isTiming(gatewayTotalMs)) return null;
-  return { version: 1, requestId: event.requestId, timings: { contextFitMs, upstreamFirstContentMs, gatewayFirstContentMs, gatewayTotalMs } };
+  if (value.version !== 1 || typeof value.requestId !== "string" || !/^[a-f0-9]{32}$/.test(value.requestId) || !isRecord(value.timings)) return null;
+  const { contextFitMs, upstreamFirstContentMs, gatewayFirstContentMs, gatewayTotalMs } = value.timings;
+  if (!isOptionalDuration(contextFitMs) || !isOptionalDuration(upstreamFirstContentMs) || !isOptionalDuration(gatewayFirstContentMs) || !isOptionalDuration(gatewayTotalMs)) return null;
+  return { version: 1, requestId: value.requestId, timings: { contextFitMs, upstreamFirstContentMs, gatewayFirstContentMs, gatewayTotalMs } };
 }
 
 export function parseDiagnosticHeader(raw: string | null): GatewayDiagnostic | null {
@@ -112,15 +110,18 @@ export function diagnosticValues(record: DiagnosticRecord) {
 }
 
 export function diagnosticsCsv(records: DiagnosticRecord[]): string {
-  if (!records.length) return "";
-  const rows = records.map(diagnosticValues);
+  return rowsToCsv(records.map(diagnosticValues));
+}
+
+export function rowsToCsv(rows: Record<string, unknown>[]): string {
+  if (!rows.length) return "";
   const keys = Object.keys(rows[0]);
   const cell = (value: unknown) => {
     let text = value === null ? "" : String(value);
     if (/^[\s]*[=+\-@]/.test(text)) text = "'" + text;
     return '"' + text.replaceAll('"', '""') + '"';
   };
-  return [keys.map(cell).join(","), ...rows.map(row => Object.values(row).map(cell).join(","))].join("\r\n") + "\r\n";
+  return [keys.map(cell).join(","), ...rows.map(row => keys.map(key => cell(row[key])).join(","))].join("\r\n") + "\r\n";
 }
 
 export function retainDiagnostics(records: DiagnosticRecord[]) {

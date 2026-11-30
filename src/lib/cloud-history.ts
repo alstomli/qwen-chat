@@ -2,17 +2,18 @@ import { parseGeneratedImage } from "./generated-image";
 import { parseSourceMetadata } from "./history-metadata";
 import { parseWebMetadata } from "./web-search";
 import { isModelId, type ModelId } from "./models";
-import { isOneOf, isRecord } from "./narrowing";
+import { isOneOf, isRecord, optionalBoolean, optionalString } from "./narrowing";
 import { hasSupportedModels, withModelTags, type Conversation, type Message } from "./storage";
 
 export const CLOUD_CACHE_KEY = "qwen-chat.cloud-history.v1";
 export const HISTORY_NOTICE_KEY = "qwen-chat.history-notice.v1";
 export const CLOUD_MAX_BYTES = 2_000_000;
 export type HistoryUsage = { bytes: number; count: number; maxBytes: number; maxCount: number; paused: boolean };
-export const SAVE_STATES = ["saved", "saving", "pending", "local", "oversized", "conflict", "deleted", "expired", "create_limited"] as const;
+const BLOCKED_STATES = ["oversized", "conflict", "deleted", "expired", "create_limited"] as const;
+export const SAVE_STATES = ["saved", "saving", "pending", "local", ...BLOCKED_STATES] as const;
 export type SaveState = typeof SAVE_STATES[number];
-const SAVE_STATUSES = ["saved", "conflict", "deleted", "oversized", "paused", "expired", "create_limited"] as const satisfies readonly (SaveState | "paused")[];
-const UNSYNCED_STATES = ["oversized", "conflict", "deleted", "expired", "create_limited", "local"] as const satisfies readonly SaveState[];
+const SAVE_STATUSES = ["saved", "paused", ...BLOCKED_STATES] as const;
+const UNSYNCED_STATES = [...BLOCKED_STATES, "local"] as const;
 const MESSAGE_ROLES = ["user", "assistant"] as const satisfies readonly Message["role"][];
 const ANSWER_STATES = ["complete", "stopped", "error"] as const satisfies readonly NonNullable<Message["state"]>[];
 const HISTORY_PAGE_SIZE = 20;
@@ -37,23 +38,23 @@ function isHistoryUsage(value: unknown): value is HistoryUsage {
 function parseHistoryRow(row: Record<string, unknown>): HistoryRow {
   const { id, title, updatedAt, revision, cursor, model, useAdapter } = row;
   if (typeof id !== "string" || typeof title !== "string" || typeof updatedAt !== "number" || typeof revision !== "number") throw new Error("History unavailable");
-  return { id, title, updatedAt, revision, cursor, model: isModelId(model) ? model : undefined, useAdapter: typeof useAdapter === "boolean" ? useAdapter : undefined };
+  return { id, title, updatedAt, revision, cursor, model: isModelId(model) ? model : undefined, useAdapter: optionalBoolean(useAdapter) };
 }
 function parseCloudMessage(value: unknown): Message {
   if (!isRecord(value) || typeof value.id !== "string" || !isOneOf(MESSAGE_ROLES, value.role) || typeof value.content !== "string") throw new Error(LOAD_FAILED);
   const { id, content } = value;
-  if (value.role === "user") return { id, role: "user", content, imageName: typeof value.imageName === "string" ? value.imageName : undefined,
+  if (value.role === "user") return { id, role: "user", content, imageName: optionalString(value.imageName),
     docsMode: value.docsMode === true ? true : undefined, searchRequested: value.searchRequested === true ? true : undefined };
   return { id, role: "assistant", content, generatedImage: parseGeneratedImage(value.generatedImage), state: isOneOf(ANSWER_STATES, value.state) ? value.state : undefined,
-    model: isModelId(value.model) ? value.model : undefined, useAdapter: typeof value.useAdapter === "boolean" ? value.useAdapter : undefined,
-    note: typeof value.note === "string" ? value.note : undefined, docsSources: parseSourceMetadata(value.docsSources), webSearch: parseWebMetadata(value.webSearch) };
+    model: isModelId(value.model) ? value.model : undefined, useAdapter: optionalBoolean(value.useAdapter),
+    note: optionalString(value.note), docsSources: parseSourceMetadata(value.docsSources), webSearch: parseWebMetadata(value.webSearch) };
 }
 function parseHistoryPage(data: Record<string, unknown>, payload: Record<string, unknown>): HistoryPage {
   const { revision, totalMessages, updatedAt } = data;
   const { title, model, useAdapter, messages } = payload;
   if (typeof revision !== "number" || typeof totalMessages !== "number" || typeof updatedAt !== "number"
     || typeof title !== "string" || !Array.isArray(messages)) throw new Error(LOAD_FAILED);
-  return { title, model: isModelId(model) ? model : undefined, useAdapter: typeof useAdapter === "boolean" ? useAdapter : undefined,
+  return { title, model: isModelId(model) ? model : undefined, useAdapter: optionalBoolean(useAdapter),
     messages: messages.map(parseCloudMessage), revision, totalMessages, updatedAt };
 }
 function parseSaveAcknowledgement(data: unknown): SaveAcknowledgement {
@@ -69,12 +70,12 @@ const isSavableMessage = (message: Message) => message.role === "user" || messag
 export function cloudPayload(chat: Conversation): Pick<Conversation, "title" | "model" | "useAdapter" | "messages"> {
   return {
     title: chat.title.slice(0, 160), model: isModelId(chat.model) ? chat.model : undefined,
-    useAdapter: typeof chat.useAdapter === "boolean" ? chat.useAdapter : undefined,
+    useAdapter: optionalBoolean(chat.useAdapter),
     messages: chat.messages.filter(isSavableMessage).map(m => ({
       id: m.id, role: m.role, content: m.content,
       ...(m.role === "user" ? { imageName: m.imageName?.slice(0, 160), docsMode: m.docsMode === true ? true : undefined, searchRequested: m.searchRequested === true ? true : undefined } : {
         generatedImage: parseGeneratedImage(m.generatedImage), state: m.state, model: isModelId(m.model) ? m.model : undefined,
-        useAdapter: typeof m.useAdapter === "boolean" ? m.useAdapter : undefined,
+        useAdapter: optionalBoolean(m.useAdapter),
         note: m.state === "error" ? "The reply failed. Please retry." : m.state === "stopped" ? "You stopped this reply." : undefined,
         docsSources: parseSourceMetadata(m.docsSources),
         webSearch: parseWebMetadata(m.webSearch),
