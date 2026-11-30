@@ -1,11 +1,6 @@
 import tseslint from "typescript-eslint";
 
 const TEMPORARY_EXEMPTIONS = {
-  "cloud history": [
-    "src/lib/cloud-history.ts",
-    "src/lib/use-cloud-history.ts",
-    "src/lib/use-image-jobs.ts",
-  ],
   "UI and storage": [
     "src/components/chat-workspace.tsx",
     "src/components/account-form.tsx",

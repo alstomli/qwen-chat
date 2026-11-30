@@ -222,3 +222,49 @@ test('edit history saves and retries use only the versioned writer with intact m
   assert.equal(calls[0].args?.p_operation,calls[1].args?.p_operation);
   assert.equal(store.entries.get(c.id)?.state,'saved'); store.dispose();
 });
+
+test('a malformed cloud summary row takes history offline without touching local entries', async () => {
+  const c = chat(); const { store } = harness(async name => name === 'list_chat_history'
+    ? { data: [{ id: c.id, title: 'malformed', updatedAt: 1, revision: '2', cursor: new Date().toISOString() }], error: null } : { data: usage, error: null });
+  store.entries.set(c.id, snapshot(c, 1)); await store.refresh();
+  assert.equal(store.offline, true); assert.equal(store.entries.get(c.id)?.revision, 1); assert.equal(store.entries.get(c.id)?.chat.title, 'hello');
+  store.dispose();
+});
+
+test('a malformed usage reply keeps the previous usage while the list still reconciles', async () => {
+  const c = chat(); const { store } = harness(async name => name === 'list_chat_history'
+    ? { data: [{ id: c.id, title: 'listed', updatedAt: 1, revision: 1, cursor: new Date().toISOString(), model: 'bf16' }], error: null } : { data: null, error: null });
+  await store.refresh();
+  assert.equal(store.offline, false); assert.equal(store.usage.count, 0); assert.equal(store.usage.maxCount, 50);
+  assert.equal(store.entries.get(c.id)?.chat.title, 'listed'); store.dispose();
+});
+
+test('cloud summaries with null adapter metadata carry no adapter flag', async () => {
+  const c = chat(); const { store } = harness(async name => name === 'list_chat_history'
+    ? { data: [{ id: c.id, title: 'listed', updatedAt: 1, revision: 1, cursor: new Date().toISOString(), model: 'bf16', useAdapter: null }], error: null } : { data: usage, error: null });
+  await store.refresh();
+  assert.equal(store.entries.get(c.id)?.chat.useAdapter, undefined); assert.equal(store.entries.get(c.id)?.chat.model, 'bf16'); store.dispose();
+});
+
+test('a saved acknowledgement without a revision keeps the operation for an idempotent retry', async () => {
+  const { store } = harness(async name => name === 'save_chat_v2' ? { data: { status: 'saved', evicted: [], usage }, error: null } : { data: usage, error: null });
+  const c = chat(); store.stage(c); await turn();
+  const entry = store.entries.get(c.id);
+  assert.equal(entry?.state, 'pending'); assert.ok(entry?.operation); assert.equal(entry?.revision, 0); assert.equal(store.offline, true);
+  store.dispose();
+});
+
+test('a history page with a malformed message rejects the load without merging it', async () => {
+  const c = chat();
+  const { store, events } = harness(async () => ({ data: { payload: { title: c.title, messages: [{ id: 'u', role: 'user' }] }, revision: 1, totalMessages: 1, updatedAt: 1 }, error: null }));
+  store.entries.set(c.id, { ...snapshot(c), loaded: false, chat: { ...c, messages: [] } });
+  await assert.rejects(store.load(c.id), /load this conversation/);
+  assert.equal(events.merges.length, 0); assert.equal(store.entries.get(c.id)?.loaded, false); store.dispose();
+});
+
+test('a delete acknowledgement with malformed usage still removes the conversation and keeps usage', async () => {
+  const { store } = harness(async () => ({ data: null, error: null }));
+  const c = chat(); store.entries.set(c.id, snapshot(c, 1));
+  await store.remove(c.id); await turn();
+  assert.equal(store.entries.has(c.id), false); assert.equal(store.usage.maxCount, 50); store.dispose();
+});
