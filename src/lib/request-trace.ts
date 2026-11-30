@@ -1,31 +1,31 @@
-/** Opt-in, per-request transport. Nothing in this module writes browser storage. */
+import { isOneOf, isRecord } from "./narrowing";
+const TRACE_PHASES = ["Chat", "Final answer", "Planning 1", "Planning 2", "Planning 3", "Planning 4"] as const;
+const TRACE_KINDS = ["request", "response", "tool", "failure"] as const;
 export const MAX_TRACE_BYTES = 32 * 1024 * 1024;
 export const MAX_SESSION_TRACE_BYTES = 96 * 1024 * 1024;
-export type TraceEntry = { phase: string; kind: "request" | "response" | "tool" | "failure"; payload: Record<string, unknown> };
+export type TraceEntry = { phase: typeof TRACE_PHASES[number]; kind: typeof TRACE_KINDS[number]; payload: Record<string, unknown> };
 export type RequestTrace = { version: 1; requestId: string; records: TraceEntry[]; complete: boolean; reason: string; bytes: number; evicted?: boolean; partial?: string };
 export type TraceUpdate = {partial: string; bytes: number} | { entry: TraceEntry; bytes: number } | { complete: boolean; reason: string };
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 function entry(value: unknown): TraceEntry {
-  if (!object(value) || !["Chat", "Final answer", "Planning 1", "Planning 2", "Planning 3", "Planning 4"].includes(String(value.phase)) || !["request", "response", "tool", "failure"].includes(String(value.kind)) || !object(value.payload) || Object.keys(value).some(k => !["phase", "kind", "payload"].includes(k))) throw new Error("Invalid trace record.");
-  // Reject hidden reasoning and transport secrets at both trust boundaries.
-  function inspect(v: unknown, depth = 0) {
+  if (!isRecord(value) || !isOneOf(TRACE_PHASES, value.phase) || !isOneOf(TRACE_KINDS, value.kind) || !isRecord(value.payload) || Object.keys(value).some(k => !["phase", "kind", "payload"].includes(k))) throw new Error("Invalid trace record.");
+  function rejectPrivateFields(v: unknown, depth = 0) {
     if (depth > 32) throw new Error("Trace nesting limit exceeded.");
-    if (Array.isArray(v)) { for (const x of v) inspect(x, depth + 1); }
-    else if (object(v)) for (const [key, x] of Object.entries(v)) {
+    if (Array.isArray(v)) { for (const x of v) rejectPrivateFields(x, depth + 1); }
+    else if (isRecord(v)) for (const [key, x] of Object.entries(v)) {
       if (/^(?:authorization|cache_salt|reasoning.*|api[_-]?key|access[_-]?token|password)$/i.test(key)) throw new Error("Unexpected private trace field.");
-      inspect(x, depth + 1);
+      rejectPrivateFields(x, depth + 1);
     }
   }
-  inspect(value.payload);
+  rejectPrivateFields(value.payload);
   function keys(v: Record<string,unknown>, allowed: string[]) { if (Object.keys(v).some(k => !allowed.includes(k))) throw new Error("Unexpected trace field."); }
   function calls(v: unknown) {
     if (!Array.isArray(v)) throw new Error("Invalid tool calls.");
     for (const call of v) {
-      if (!object(call)) throw new Error("Invalid tool call.");
+      if (!isRecord(call)) throw new Error("Invalid tool call.");
       keys(call,["id","type","index","function"]);
       if (call.function !== undefined) {
-        if (!object(call.function)) throw new Error("Invalid tool function.");
+        if (!isRecord(call.function)) throw new Error("Invalid tool function.");
         keys(call.function,["name","arguments"]);
         for (const field of Object.values(call.function)) if (typeof field !== "string") throw new Error("Invalid tool function text.");
       }
@@ -35,37 +35,37 @@ function entry(value: unknown): TraceEntry {
   if (Object.keys(value.payload).some(k => !allowed.includes(k))) throw new Error("Unexpected trace payload.");
   if (value.kind === "request") {
     const sent = value.payload.sent;
-    if (!object(sent) || Object.keys(sent).some(k => !["model", "messages", "tools", "tool_choice", "parallel_tool_calls", "stream", "stream_options", "max_tokens", "temperature", "chat_template_kwargs"].includes(k))) throw new Error("Unexpected model request field.");
+    if (!isRecord(sent) || Object.keys(sent).some(k => !["model", "messages", "tools", "tool_choice", "parallel_tool_calls", "stream", "stream_options", "max_tokens", "temperature", "chat_template_kwargs"].includes(k))) throw new Error("Unexpected model request field.");
     if (typeof sent.model !== "string" || !sent.model || !Array.isArray(sent.messages) || !sent.messages.length || sent.messages.length > 820 || typeof sent.max_tokens !== "number" || !Number.isSafeInteger(sent.max_tokens) || sent.max_tokens < 1 || typeof sent.temperature !== "number" || !Number.isFinite(sent.temperature) || typeof sent.stream !== "boolean") throw new Error("Invalid model request.");
     for (const message of sent.messages) {
-      if (!object(message) || !["system","user","assistant","tool"].includes(String(message.role)) || !(typeof message.content === "string" || message.content === null || Array.isArray(message.content))) throw new Error("Invalid model message.");
+      if (!isRecord(message) || !["system","user","assistant","tool"].includes(String(message.role)) || !(typeof message.content === "string" || message.content === null || Array.isArray(message.content))) throw new Error("Invalid model message.");
       keys(message,["role","content","tool_calls","tool_call_id"]);
       if (message.tool_calls !== undefined) calls(message.tool_calls);
       if (Array.isArray(message.content)) for (const part of message.content) {
-        if (!object(part) || !(part.type === "text" && typeof part.text === "string" || part.type === "image_url" && part.placeholder === "[binary image omitted]" && part.image_url === undefined)) throw new Error("Invalid image placeholder.");
+        if (!isRecord(part) || !(part.type === "text" && typeof part.text === "string" || part.type === "image_url" && part.placeholder === "[binary image omitted]" && part.image_url === undefined)) throw new Error("Invalid image placeholder.");
       }
     }
-    if (!object(value.payload.effective) || typeof value.payload.effective.useAdapter !== "boolean" || typeof value.payload.effective.reuseCachedPrefixes !== "boolean" || !object(value.payload.effective.settings)) throw new Error("Invalid effective settings.");
+    if (!isRecord(value.payload.effective) || typeof value.payload.effective.useAdapter !== "boolean" || typeof value.payload.effective.reuseCachedPrefixes !== "boolean" || !isRecord(value.payload.effective.settings)) throw new Error("Invalid effective settings.");
   }
   if (value.kind === "response" && value.payload.choices !== undefined && !Array.isArray(value.payload.choices)) throw new Error("Invalid model response.");
   if (value.kind === "response" && Array.isArray(value.payload.choices)) for (const choice of value.payload.choices) {
-    if (!object(choice)) throw new Error("Invalid response choice.");
+    if (!isRecord(choice)) throw new Error("Invalid response choice.");
     keys(choice,["index","finish_reason","message","delta"]);
     for (const key of ["message","delta"]) if (choice[key] !== undefined) {
-      const message=choice[key]; if (!object(message)) throw new Error("Invalid response message.");
+      const message=choice[key]; if (!isRecord(message)) throw new Error("Invalid response message.");
       keys(message,["role","content","tool_calls"]);if (message.tool_calls !== undefined) calls(message.tool_calls);
       if (message.content !== undefined && message.content !== null && typeof message.content !== "string") throw new Error("Invalid response text.");
     }
   }
-  if (value.payload.usage !== undefined) {if (!object(value.payload.usage)) throw new Error("Invalid trace usage.");keys(value.payload.usage,["prompt_tokens","completion_tokens","total_tokens"]);}
-  if (value.kind === "tool" && (!object(value.payload.call) || !(object(value.payload.result) || Array.isArray(value.payload.result)))) throw new Error("Invalid tool result.");
+  if (value.payload.usage !== undefined) {if (!isRecord(value.payload.usage)) throw new Error("Invalid trace usage.");keys(value.payload.usage,["prompt_tokens","completion_tokens","total_tokens"]);}
+  if (value.kind === "tool" && (!isRecord(value.payload.call) || !(isRecord(value.payload.result) || Array.isArray(value.payload.result)))) throw new Error("Invalid tool result.");
   if (value.kind === "failure" && (typeof value.payload.reason !== "string" || value.payload.reason.length > 256)) throw new Error("Invalid trace failure.");
-  return value as TraceEntry;
+  return { phase: value.phase, kind: value.kind, payload: value.payload };
 }
 export function traceEventReader(requestId?: string) {
   let sequence = 0, record = 1, buffer = "", total = 0, ended = false;
   return { get pending() { return buffer; }, read(type: string, value: unknown): TraceUpdate | undefined {
-    if (!requestId || !object(value) || value.version !== 1 || value.requestId !== requestId || value.sequence !== sequence + 1 || ended) throw new Error("The request trace could not be verified.");
+    if (!requestId || !isRecord(value) || value.version !== 1 || value.requestId !== requestId || value.sequence !== sequence + 1 || ended) throw new Error("The request trace could not be verified.");
     sequence++;
     if (type === "chat-trace-end") {
       if (buffer || value.records !== record - 1 || typeof value.complete !== "boolean" || typeof value.reason !== "string" || value.reason.length > 128 || Object.keys(value).some(k => !["version", "requestId", "sequence", "records", "complete", "reason"].includes(k))) throw new Error("Invalid trace completion.");
@@ -81,12 +81,11 @@ export function traceEventReader(requestId?: string) {
   } };
 }
 export function parseFailureTrace(value: unknown, requestId?: string): RequestTrace {
-  if (!requestId || !object(value) || value.version !== 1 || value.requestId !== requestId || value.complete !== false || typeof value.reason !== "string" || value.reason.length > 128 || !Array.isArray(value.records)) throw new Error("Invalid failure trace.");
+  if (!requestId || !isRecord(value) || value.version !== 1 || value.requestId !== requestId || value.complete !== false || typeof value.reason !== "string" || value.reason.length > 128 || !Array.isArray(value.records)) throw new Error("Invalid failure trace.");
   const raw = JSON.stringify(value.records);
   if (bytes(raw) > MAX_TRACE_BYTES) throw new Error("Request trace exceeded its byte limit.");
   return { version: 1, requestId, records: value.records.map(entry), complete: false, reason: value.reason, bytes: bytes(raw) + raw.length * 2 };
 }
-/** Drain complete frames before limiting the unfinished frame, including coalesced reads. */
 export function validatedTraceStream(stream: ReadableStream<Uint8Array>, requestId?: string) {
   const reader = traceEventReader(requestId), decoder = new TextDecoder("utf-8", { fatal: true }), encoder = new TextEncoder(); let buffer = ""; let pendingFrames: string[] = []; let framedBytes = 0;
   return stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({

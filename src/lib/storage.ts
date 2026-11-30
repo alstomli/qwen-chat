@@ -6,15 +6,12 @@ export type Message = { generatedImage?: GeneratedImage; id: string; role: "user
 export type Conversation = { id: string; title: string; updatedAt: number; messages: Message[]; model?: ModelId; useAdapter?: boolean };
 export const STORAGE_KEY = "qwen-chat.conversations.v1";
 
-/** Ignore conversations tagged with an unknown model instead of relabeling their answers as another model. */
 export function hasSupportedModels(value: { model?: unknown; messages?: { role?: unknown; model?: unknown }[] }) {
   return (value.model === undefined || isModelId(value.model))
     && (value.messages === undefined || (Array.isArray(value.messages) && value.messages.every(message => message
       && (message.role !== "assistant" || message.model === undefined || isModelId(message.model)))));
 }
 
-/** Conversations saved without a model tag predate the 4-bit default, so they stay BF16;
- * an untagged answer (such as a generated image) belongs to its conversation's model. */
 export function withModelTags<T extends Pick<Conversation, "model" | "messages">>(chat: T): T {
   const model = chat.model ?? UNTAGGED_MODEL;
   return { ...chat, model, messages: chat.messages.map(m => m.role === "assistant" ? { ...m, model: m.model ?? model } : m) };

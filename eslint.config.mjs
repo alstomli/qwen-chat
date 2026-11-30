@@ -1,32 +1,6 @@
 import tseslint from "typescript-eslint";
 
 const TEMPORARY_EXEMPTIONS = {
-  "request parsing and auth": [
-    "src/lib/protocol.ts",
-    "src/lib/chat-settings.ts",
-    "src/lib/settings-access.ts",
-    "src/lib/image-input.ts",
-    "src/lib/image-request.ts",
-    "src/lib/model-status.ts",
-    "src/app/api/chat/route.ts",
-    "src/app/auth/callback/route.ts",
-    "src/lib/auth.ts",
-    "src/lib/google-user.ts",
-    "src/lib/registration.ts",
-    "src/lib/request-deadline.ts",
-  ],
-  "stored records and diagnostics": [
-    "src/lib/generated-image.ts",
-    "src/lib/image-reference.ts",
-    "src/lib/image-reference-server.ts",
-    "src/lib/image-origin.ts",
-    "src/lib/web-search.ts",
-    "src/lib/diagnostics.ts",
-    "src/lib/request-trace.ts",
-    "src/lib/history-metadata.ts",
-    "src/components/request-diagnostics.tsx",
-    "src/components/web-sources.tsx",
-  ],
   "UI and storage": [
     "src/components/chat-workspace.tsx",
     "src/components/account-form.tsx",
@@ -37,7 +11,6 @@ const TEMPORARY_EXEMPTIONS = {
     "src/lib/server.ts",
     "src/lib/supabase/server.ts",
   ],
-  "tests and fixtures": ["tests/**/*.ts"],
 };
 
 const SHARED_UTILITIES = "src/lib/shared/**/*.ts";

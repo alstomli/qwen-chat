@@ -2,7 +2,6 @@ import { parseWebMetadata, type WebSource } from "@/lib/web-search";
 import type { Message } from "@/lib/storage";
 
 type MarkdownNode = { type: string; value?: string; url?: string; children?: MarkdownNode[] };
-/** Only registered markers become citation links; code, existing links and unknown IDs stay intact. */
 export function citationPlugin(sources: WebSource[]) {
   const ids = new Set(sources.map(s => s.sourceId));
   return function plugin() {

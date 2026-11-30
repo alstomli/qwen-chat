@@ -44,10 +44,9 @@ test("only the originating browser and account can resume a synced image request
   assert.equal(ownsImageRequest("alice", "request", origin), true);
   assert.equal(ownsImageRequest("bob", "request", origin), false);
   assert.equal(ownsImageRequest("alice", "request", otherBrowser), false);
-  // Cloud metadata can be identical; it does not establish origin in another store.
   const synced = { version: 1, prompt: "tree", requestId: "request", status: "submitting" };
   assert.ok(parseGeneratedImage(synced));
-  assert.equal(ownsImageRequest("alice", synced.requestId, otherBrowser), false);
+  assert.equal(ownsImageRequest("alice", synced.requestId, otherBrowser), false, "cloud metadata can be identical; it does not establish origin in another store");
   forgetImageRequest("alice", "request", origin);
   assert.equal(ownsImageRequest("alice", "request", origin), false);
 });

@@ -5,7 +5,7 @@ import { isVerifiedGoogleUser } from "../src/lib/google-user";
 import { user } from "./auth-fixture";
 
 test("Google access requires a provider-verified identity for the confirmed account email", () => {
-  const candidate = structuredClone(user) as User;
+  const candidate: User = structuredClone(user);
   assert.equal(isVerifiedGoogleUser(candidate), true);
   candidate.identities![0].identity_data!.email = "TEST@EXAMPLE.COM";
   assert.equal(isVerifiedGoogleUser(candidate), true);

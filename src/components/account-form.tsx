@@ -4,6 +4,8 @@ import Link from "next/link";
 import { browserAuth } from "@/lib/supabase/browser";
 import { authConfig } from "@/lib/supabase/config";
 
+function keepCapacityNoticeUnchanged() {}
+
 export function AccountForm() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -24,17 +26,16 @@ export function AccountForm() {
         if (!response.ok) return;
         const result = await response.json();
         if (!controller.signal.aborted) setRegistrationFull(result.available === false);
-      } catch { /* Capacity is enforced in Postgres even when this notice cannot load. */ }
+      } catch { keepCapacityNoticeUnchanged(); }
     }
     void refreshCapacity();
     window.addEventListener("focus", refreshCapacity);
     return () => { controller.abort(); window.removeEventListener("focus", refreshCapacity); };
   }, []);
   useEffect(() => {
-    // Browsers may restore the page from bfcache after Back from Google.
-    const restore = () => setPending(false);
-    window.addEventListener("pageshow", restore);
-    return () => window.removeEventListener("pageshow", restore);
+    const resetPendingOnBfcacheRestore = () => setPending(false);
+    window.addEventListener("pageshow", resetPendingOnBfcacheRestore);
+    return () => window.removeEventListener("pageshow", resetPendingOnBfcacheRestore);
   }, []);
   async function signIn() {
     setPending(true); setError(""); setCanceled(false);
@@ -44,7 +45,6 @@ export function AccountForm() {
         options: { redirectTo: `${window.location.origin}/auth/callback`, scopes: "openid email profile" },
       });
       if (error) throw error;
-      // Keep the button disabled while the browser leaves for Google.
     } catch {
       setError("We couldn’t sign you in with Google. Please try again.");
       setPending(false);

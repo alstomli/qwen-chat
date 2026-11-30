@@ -1,3 +1,4 @@
+import { isRecord } from "./narrowing";
 import { DEFAULT_MODEL, perModel, type ModelId } from "./models";
 export const SETTINGS_KEY = "qwen-chat.settings.v1";
 export const MODEL_SETTINGS_KEY = "qwen-chat.model-settings.v1";
@@ -33,24 +34,26 @@ export const SETTING_FIELDS: { key: NumericSetting; label: string; help: string 
 
 export function validateSettings(value: unknown, limits: ChatSettings = SETTINGS_MAX): ChatSettings {
   if (value === undefined) return fitSettings(DEFAULT_SETTINGS, limits);
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid chat settings.");
-  const data = value as Record<string, unknown>;
+  if (!isRecord(value)) throw new Error("Invalid chat settings.");
+  const data = value;
   if (Object.keys(data).some(key => !Object.hasOwn(DEFAULT_SETTINGS, key))) throw new Error("Unknown chat setting.");
-  const result = { ...DEFAULT_SETTINGS, ...data } as ChatSettings;
-  if (typeof result.reuseCachedPrefixes !== "boolean") throw new Error("Reuse cached prefixes must be on or off.");
-  if (!result.reuseCachedPrefixes && !limits.reuseCachedPrefixes) throw new Error("Update the gateway to control prefix reuse.");
+  const reuseCachedPrefixes = Object.hasOwn(data, "reuseCachedPrefixes") ? data.reuseCachedPrefixes : DEFAULT_SETTINGS.reuseCachedPrefixes;
+  if (typeof reuseCachedPrefixes !== "boolean") throw new Error("Reuse cached prefixes must be on or off.");
+  if (!reuseCachedPrefixes && !limits.reuseCachedPrefixes) throw new Error("Update the gateway to control prefix reuse.");
+  const result = { ...DEFAULT_SETTINGS, reuseCachedPrefixes };
   for (const { key, label } of SETTING_FIELDS) {
-    if (!Number.isInteger(result[key]) || result[key] < SETTINGS_MIN[key] || result[key] > limits[key])
+    const candidate = Object.hasOwn(data, key) ? data[key] : DEFAULT_SETTINGS[key];
+    if (typeof candidate !== "number" || !Number.isInteger(candidate) || candidate < SETTINGS_MIN[key] || candidate > limits[key])
       throw new Error(`${label} must be between ${SETTINGS_MIN[key]} and ${limits[key]}.`);
+    result[key] = candidate;
   }
   if (result.outputTokens + result.safetyTokens >= result.contextTokens)
     throw new Error("Context budget must leave room for input after output and safety tokens.");
   return result;
 }
 
-/** Recover stored preferences and adapt them to the currently connected server. */
 export function fitSettings(value: unknown, limits: ChatSettings = SETTINGS_MAX): ChatSettings {
-  const data = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const data = isRecord(value) ? value : {};
   const result = { ...DEFAULT_SETTINGS };
   result.reuseCachedPrefixes = limits.reuseCachedPrefixes && typeof data.reuseCachedPrefixes === "boolean" ? data.reuseCachedPrefixes : true;
   for (const { key } of SETTING_FIELDS) {
@@ -59,8 +62,8 @@ export function fitSettings(value: unknown, limits: ChatSettings = SETTINGS_MAX)
   }
   result.safetyTokens = Math.min(result.safetyTokens, result.contextTokens - SETTINGS_MIN.outputTokens - 1);
   if (result.outputTokens + result.safetyTokens >= result.contextTokens) {
-    // A smaller server must leave usable input space, not just one token.
-    result.safetyTokens = Math.min(result.safetyTokens, Math.floor(result.contextTokens / 4));
+    const reserveLeavingInputSpace = Math.floor(result.contextTokens / 4);
+    result.safetyTokens = Math.min(result.safetyTokens, reserveLeavingInputSpace);
     result.outputTokens = Math.max(SETTINGS_MIN.outputTokens, Math.floor((result.contextTokens - result.safetyTokens) / 2));
   }
   result.outputTokens = Math.min(result.outputTokens, result.contextTokens - result.safetyTokens - 1);
@@ -79,11 +82,11 @@ export function parseModelSettings(raw: string | null): ModelSettings {
 }
 
 export function parseServerLimits(value: unknown): ChatSettings {
-  if (!value || typeof value !== "object") throw new Error("Gateway settings are unavailable. Update the gateway first.");
+  if (!isRecord(value)) throw new Error("Gateway settings are unavailable. Update the gateway first.");
   const result = { ...SETTINGS_MAX };
-  result.reuseCachedPrefixes = (value as Record<string, unknown>).reuseCachedPrefixes === true;
+  result.reuseCachedPrefixes = value.reuseCachedPrefixes === true;
   for (const { key } of SETTING_FIELDS) {
-    const candidate = (value as Record<string, unknown>)[key];
+    const candidate = value[key];
     if (typeof candidate !== "number" || !Number.isInteger(candidate) || candidate < SETTINGS_MIN[key]) throw new Error("Invalid gateway limits.");
     result[key] = Math.min(candidate, SETTINGS_MAX[key]);
   }
@@ -92,7 +95,6 @@ export function parseServerLimits(value: unknown): ChatSettings {
 
 export const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** Keep the default request compatible with gateways predating this option. */
 export function gatewaySettings(settings: ChatSettings, limits: ChatSettings): Omit<ChatSettings, "reuseCachedPrefixes"> & { reuseCachedPrefixes?: boolean } {
   validateSettings(settings, limits);
   const { reuseCachedPrefixes, ...numeric } = settings;

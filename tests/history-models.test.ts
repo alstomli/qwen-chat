@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { CloudHistoryStore, cloudPayload, type HistoryRpc } from "../src/lib/cloud-history";
 import { parseConversations, type Conversation } from "../src/lib/storage";
+import { buildInvalidRecord } from "../src/lib/shared/invalid-record";
+import { isRecord } from "../src/lib/narrowing";
 
 const turn = async () => { for (let n = 0; n < 12; n++) await new Promise<void>(resolve => setImmediate(resolve)); };
 const usage = { bytes: 200, count: 1, maxBytes: 2000000, maxCount: 50, paused: false };
@@ -44,7 +46,7 @@ test("a 4bit conversation saves to cloud history, survives a cache restore and l
   assert.equal(cloudPayload(chat).model, "4bit");
   store.stage(chat); await turn();
   assert.equal(saved.length, 1);
-  const payload = saved[0] as ReturnType<typeof cloudPayload>;
+  const payload = saved[0]; assert.ok(isRecord(payload) && Array.isArray(payload.messages));
   assert.equal(payload.model, "4bit"); assert.equal(payload.messages[1].model, "4bit");
   assert.equal(store.entries.get(chat.id)?.state, "saved");
   store.dispose();
@@ -95,7 +97,7 @@ test("a cloud conversation saved without a model tag loads as bf16 from listings
 test("conversations tagged with an unknown model stay out of local and cloud history", async () => {
   let saves = 0;
   const { store } = harness(async name => { if (name === "save_chat_v2") saves++; return { data: usage, error: null }; });
-  const unknown = { ...fourBitChat(), model: "awq" } as unknown as Conversation;
+  const unknown = buildInvalidRecord<Conversation>({ ...fourBitChat(), model: "awq" });
   assert.deepEqual(parseConversations(JSON.stringify([unknown])), []);
   store.stage(unknown); await turn();
   assert.equal(saves, 0); assert.equal(store.entries.size, 0); store.dispose();
