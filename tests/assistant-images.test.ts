@@ -18,10 +18,9 @@ test("assistant Markdown drops images before React can emit img or preload marku
       `Before ![reference][pixel] after\n\n[pixel]: ${source}`,
       `Before [![linked](${source})](https://example.com) after`,
     ]) {
-      // Every prefix is also a possible streamed render, including unfinished syntax.
       for (let length = 1; length <= markdown.length; length++) {
         const html = render(markdown.slice(0, length));
-        assert.doesNotMatch(html, /<img\b|<link\b[^>]*\bas="image"/i, markdown);
+        assert.doesNotMatch(html, /<img\b|<link\b[^>]*\bas="image"/i, `${markdown} (every prefix is also a possible streamed render, including unfinished syntax)`);
       }
     }
   }

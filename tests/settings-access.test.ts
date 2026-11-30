@@ -24,8 +24,10 @@ async function gatewayFixture(run: (fixture: {
   const savedEnv = { ...process.env }; const savedFetch = globalThis.fetch;
   Object.assign(process.env, { NODE_ENV: "production",
     RUNPOD_BF16_CHAT_URL: "https://bf.example", RUNPOD_BF16_CHAT_TOKEN: "b".repeat(48), CHAT_DIAGNOSTICS_ENABLED: "true" });
-  const fixture = { auth: {} as Parameters<typeof authResponse>[2], limits: { ...SETTINGS_MAX }, adapterAvailable: true,
-    adapterConfirmation: "false", calls: [] as { url: string; headers: Headers; body?: ReturnType<typeof validateInput> }[],
+  const initialAuth: Parameters<typeof authResponse>[2] = {};
+  const initialCalls: { url: string; headers: Headers; body?: ReturnType<typeof validateInput> }[] = [];
+  const fixture = { auth: initialAuth, limits: { ...SETTINGS_MAX }, adapterAvailable: true,
+    adapterConfirmation: "false", calls: initialCalls,
     request: (body: object = {}, headers: Record<string, string> = {}, cookieUserId = user.id) => new Request("https://chat.example/api/chat", {
       method: "POST", headers: { Origin: "https://chat.example", Cookie: cookieHeader(issueSession(cookieUserId)), "Content-Type": "application/json", ...headers },
       body: JSON.stringify({ model: "bf16", messages, ...body }),
@@ -91,7 +93,7 @@ test("normal crafted requests replace every restricted field and fit defaults to
           canUseAdvancedSettings: true, isAdmin: true, userId: adminIds[0], temperature: 1.2 }));
         assert.equal(response.status, 200, await response.clone().text()); await response.text();
         const sent = fixture.calls.at(-1)!.body!;
-        const effective = sent.settings as typeof expected;
+        const effective = sent.settings;
         assert.deepEqual({ ...effective, timeoutSeconds: expected.timeoutSeconds }, expected);
         assert.ok(effective.timeoutSeconds <= expected.timeoutSeconds && effective.timeoutSeconds >= expected.timeoutSeconds - 1);
         assert.equal(sent.max_tokens, expected.outputTokens);
@@ -153,7 +155,7 @@ test("both admins preserve adapter, numeric, prefix and diagnostic controls with
       const response = await POST(fixture.request({ model: "bf16", useAdapter: true, settings, max_tokens: 512 }, { [DIAGNOSTICS_HEADER]: "1" }, userId));
       assert.equal(response.status, 200); await response.text();
       const sent = fixture.calls.at(-1)!;
-      const effectiveSettings = sent.body!.settings as typeof settings;
+      const effectiveSettings = sent.body!.settings;
       assert.deepEqual({ ...effectiveSettings, timeoutSeconds: settings.timeoutSeconds }, settings);
       assert.ok(effectiveSettings.timeoutSeconds <= 30 && effectiveSettings.timeoutSeconds >= 29);
       assert.equal(sent.body!.useAdapter, true);

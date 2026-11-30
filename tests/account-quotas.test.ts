@@ -100,8 +100,8 @@ test("quota errors use safe allowlisted codes and bounded integer Retry-After", 
 
 test("status503 replaces an earlier ready model with a nonready state", async () => {
   const states: Connection[] = []; let healthy = true;
-  const loader = modelStatusRequests("bf16", state => states.push(state), () => assert.fail("unexpected signout"),
-    (async () => Response.json({ model: "bf16", mode: "live", ready: healthy }, { status: healthy ? 200 : 503 })) as typeof fetch);
+  const healthFetch: typeof fetch = async () => Response.json({ model: "bf16", mode: "live", ready: healthy }, { status: healthy ? 200 : 503 });
+  const loader = modelStatusRequests("bf16", state => states.push(state), () => assert.fail("unexpected signout"), healthFetch);
   await loader.refresh(); healthy = false; await loader.refresh(); loader.dispose();
   assert.deepEqual(states.map(state => state.ready), [true, false]);
 });

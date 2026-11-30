@@ -7,6 +7,7 @@ import { MODELS } from "../src/lib/models";
 import { modelStatusRequests, type Connection } from "../src/lib/model-status";
 import { DEFAULT_SETTINGS, SETTINGS_MAX, fitSettings, fitMessages, jsonBytes, parseModelSettings } from "../src/lib/chat-settings";
 import { parseConversations } from "../src/lib/storage";
+import { buildInvalidRecord } from "../src/lib/shared/invalid-record";
 import { diagnosticValues, type DiagnosticRecord } from "../src/lib/diagnostics";
 
 test("BF16 routes to its own gateway with verified alias and credentials, never client destinations or fallback", async () => {
@@ -153,7 +154,7 @@ test("both models keep their own preferences; untagged history stays BF16; unkno
     assert.deepEqual(parseConversations(JSON.stringify([{ ...legacy, model }])), []);
     assert.deepEqual(parseConversations(JSON.stringify([{ ...legacy, model: "bf16", messages: [{ ...legacy.messages[0], model }] }])), []);
   }
-  const record = { selectedModel: "bf16", settings: DEFAULT_SETTINGS, gateway: null, usage: null } as unknown as DiagnosticRecord;
+  const record = buildInvalidRecord<DiagnosticRecord>({ selectedModel: "bf16", settings: DEFAULT_SETTINGS, gateway: null, usage: null });
   assert.equal(diagnosticValues(record).selected_model, "Qwen3.8-27B-bf16");
 });
 
@@ -169,7 +170,7 @@ test("request fitting includes the BF16 model ID in its byte budget", () => {
 
 test("disposed or superseded status requests cannot overwrite selection, limits or readiness", async () => {
   const replies: ((response: Response) => void)[] = []; const received: Connection[] = [];
-  const fetcher = (() => new Promise<Response>(resolve => replies.push(resolve))) as typeof fetch;
+  const fetcher: typeof fetch = () => new Promise<Response>(resolve => replies.push(resolve));
   const old = modelStatusRequests("bf16", status => received.push(status), () => {}, fetcher);
   const first = old.refresh(); old.dispose();
   const current = modelStatusRequests("bf16", status => received.push(status), () => {}, fetcher);

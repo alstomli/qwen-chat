@@ -108,7 +108,7 @@ test("browser, cloud and exports preserve compact citations without putting meta
 });
 
 test("authenticated API automatically enables eligible text, falls back when unsupported, and fails closed on unconfirmed tools", async context => {
-  const saved = { ...process.env }; let available = true; let accepted = true; let forwarded: Record<string, unknown> | undefined; let abortDuringHealth: (() => void) | undefined;
+  const saved = { ...process.env }; let available = true; let accepted = true; let forwarded: Record<string, unknown> | undefined; let abortDuringHealth: (() => void) | undefined; const forwardedBody = () => forwarded;
   Object.assign(process.env, { NODE_ENV: "production", RUNPOD_BF16_CHAT_URL: "https://gateway.example", RUNPOD_BF16_CHAT_TOKEN: "x".repeat(48) });
   context.mock.method(globalThis, "fetch", async (...[url, init]: Parameters<typeof fetch>) => {
     const auth = authResponse(url, init); if (auth) return auth;
@@ -128,7 +128,7 @@ test("authenticated API automatically enables eligible text, falls back when uns
     const response = await POST(request()); assert.equal(response.status, 200); assert.equal(response.headers.get("X-Chat-Web-Search"), "1");
     assert.match(await response.text(), /web-sources/); assert.deepEqual(forwarded?.webSearch, { version: 1, mode: "auto" });
     accepted = false; assert.equal((await POST(request())).status, 503);
-    available = false; forwarded = undefined; const plain = await POST(request()); assert.equal(plain.status, 200); assert.equal(plain.headers.get("X-Chat-Web-Search"), null); await plain.text(); assert.equal((forwarded as Record<string, unknown> | undefined)?.webSearch, undefined);
+    available = false; forwarded = undefined; const plain = await POST(request()); assert.equal(plain.status, 200); assert.equal(plain.headers.get("X-Chat-Web-Search"), null); await plain.text(); assert.equal(forwardedBody()?.webSearch, undefined);
     forwarded = undefined;
     available = true; accepted = true;
     const abort = new AbortController(); abortDuringHealth = () => abort.abort();

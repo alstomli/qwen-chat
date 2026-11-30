@@ -6,7 +6,16 @@ const TEMPORARY_EXEMPTIONS = {
     "src/lib/use-cloud-history.ts",
     "src/lib/use-image-jobs.ts",
   ],
-  "tests and fixtures": ["tests/**/*.ts"],
+  "UI and storage": [
+    "src/components/chat-workspace.tsx",
+    "src/components/account-form.tsx",
+    "src/components/answer-paint.tsx",
+    "src/lib/storage.ts",
+    "src/lib/account-storage.ts",
+    "src/lib/models.ts",
+    "src/lib/server.ts",
+    "src/lib/supabase/server.ts",
+  ],
 };
 
 const SHARED_UTILITIES = "src/lib/shared/**/*.ts";

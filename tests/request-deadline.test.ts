@@ -11,10 +11,11 @@ const health = { ready: true, model: "qwen-bf16", settingsVersion: 1, accountQuo
   webSearchVersion: 1, webSearchAvailable: true, webSearch: { models: [{ model: "bf16", useAdapter: false, available: true }] } };
 function request(timeoutSeconds = 2400, signal?: AbortSignal, body?: ReadableStream<Uint8Array>, webSearch = false) {
   const headers = { Cookie: cookieHeader(issueSession(adminIds[0])), Origin: "https://chat.example", "Content-Type": "application/json" };
-  return new Request("https://chat.example/api/chat", { method: "POST", headers, signal,
+  const init: RequestInit & { duplex?: "half" } = { method: "POST", headers, signal,
     body: body ?? JSON.stringify({ model: "bf16", messages: [{ role: "user", content: "hello" }], useAdapter: false,
       settings: { ...DEFAULT_SETTINGS, timeoutSeconds }, ...(webSearch ? { webSearch: { version: 1, mode: "required" } } : {}) }),
-    ...(body ? { duplex: "half" } : {}) } as RequestInit);
+    ...(body ? { duplex: "half" } : {}) };
+  return new Request("https://chat.example/api/chat", init);
 }
 function configure() { Object.assign(process.env, { NODE_ENV: "production", VERCEL: "1", RUNPOD_BF16_CHAT_URL: "https://gateway.example", RUNPOD_BF16_CHAT_TOKEN: "x".repeat(48) }); }
 async function observed(predicate: () => boolean) { for (let i = 0; i < 40 && !predicate(); i++) await new Promise<void>(resolve => setImmediate(resolve)); assert.ok(predicate()); }
