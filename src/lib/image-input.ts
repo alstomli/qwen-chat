@@ -1,3 +1,4 @@
+import { isRecord } from "./narrowing";
 const MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 const MAX_BYTES = 256 * 1024;
 const MAX_DIMENSION = 2048;
@@ -12,8 +13,8 @@ export type ImageInputLimits = {
 };
 
 export function parseImageInputLimits(value: unknown): ImageInputLimits | undefined {
-  if (!value || typeof value !== "object") return;
-  const { maxBytes, maxDimension, mimeTypes } = value as Partial<ImageInputLimits>;
+  if (!isRecord(value)) return;
+  const { maxBytes, maxDimension, mimeTypes } = value;
   if (typeof maxBytes !== "number" || !Number.isInteger(maxBytes) || maxBytes <= 0 ||
       typeof maxDimension !== "number" || !Number.isInteger(maxDimension) || maxDimension <= 0 ||
       !Array.isArray(mimeTypes)) return;

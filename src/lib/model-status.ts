@@ -23,7 +23,6 @@ export function updateModelConnection(current: ModelConnections, next: Connectio
   return { ...current, [next.model]: { ...next, lastVerifiedLimits } };
 }
 
-/** A later refresh or selection always wins, even if an old fetch ignores abort. */
 export function modelStatusRequests(model: ModelId, receive: (status: Connection) => void,
   unauthorized: () => void, fetcher: typeof fetch = fetch) {
   let disposed = false; let version = 0; let current: AbortController | undefined;
@@ -47,7 +46,6 @@ export function modelStatusRequests(model: ModelId, receive: (status: Connection
   };
 }
 
-/** Each model has its own request identity and failure state. */
 export function allModelStatusRequests(receive: (status: Connection) => void, unauthorized: () => void, fetcher: typeof fetch = fetch) {
   const requests = MODELS.map(model => modelStatusRequests(model.id, receive, unauthorized, fetcher));
   return { refresh: () => Promise.allSettled(requests.map(request => request.refresh())), dispose: () => requests.forEach(request => request.dispose()) };

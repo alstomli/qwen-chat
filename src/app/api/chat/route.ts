@@ -1,3 +1,4 @@
+import { isRecord } from "@/lib/narrowing";
 import { validatedTraceStream, readFailureTrace } from "@/lib/request-trace";
 import { RequestDeadline } from "@/lib/request-deadline";
 import { requestPrincipal, sameOrigin } from "@/lib/auth";
@@ -36,8 +37,7 @@ async function handle(request: Request, deadline: RequestDeadline) {
   try {
     const value = await deadline.run(readJson(request, value => {
       const effective = inputForAccess(value, principal.canUseAdvancedSettings);
-      return validateSettings(effective && typeof effective === "object"
-        ? (effective as Record<string, unknown>).settings : undefined).requestBytes;
+      return validateSettings(isRecord(effective) ? effective.settings : undefined).requestBytes;
     }, deadline.signal));
     input = validateInput(inputForAccess(value, principal.canUseAdvancedSettings));
   }
@@ -74,9 +74,7 @@ async function handle(request: Request, deadline: RequestDeadline) {
     try {
       const capabilities = await deadline.run(gatewayCapabilities(config, deadline.signal));
       if (deadline.signal.aborted) throw deadline.signal.reason;
-      // Defaults must be fitted to this gateway before checking or forwarding a normal request.
       input = validateInput(inputForAccess(input, principal.canUseAdvancedSettings, capabilities.limits));
-      // The route enables tools for eligible text; the model decides whether to use them.
       input.webSearch = !input.image && webSearchForProfile(capabilities, model, input.useAdapter)
         ? { version: 1, mode: "auto" } : undefined;
       if (input.image) {

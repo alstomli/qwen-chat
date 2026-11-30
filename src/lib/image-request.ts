@@ -1,7 +1,6 @@
 import { IMAGE_REQUEST_MAX_BYTES } from "./image-reference";
 import type { GeneratedImage } from "./generated-image";
 
-/** Process-local backend idempotency cannot make an automatic re-POST safe after restart. */
 export async function requestImageJob(image: GeneratedImage, explicitSubmission: boolean, signal: AbortSignal, fetcher: typeof fetch = fetch, referenceImage?: string): Promise<Response | null> {
   if (image.jobId) return fetcher(`/api/images/${image.jobId}`, { cache: "no-store", signal });
   if (!explicitSubmission) return null;
