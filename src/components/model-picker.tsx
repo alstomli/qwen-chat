@@ -3,7 +3,6 @@ import { ChevronDown } from "lucide-react";
 import { MODELS, isModelId, type ModelId } from "@/lib/models";
 import type { ModelConnections } from "@/lib/model-status";
 
-/** Picks the model for a new chat; models whose status polling says they are unavailable cannot be picked. */
 export function ModelPicker({ connections, value, disabled, onChange }: {
   connections: ModelConnections; value: ModelId; disabled: boolean; onChange: (model: ModelId) => void;
 }) {

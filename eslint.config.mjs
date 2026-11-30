@@ -1,18 +1,5 @@
 import tseslint from "typescript-eslint";
 
-const TEMPORARY_EXEMPTIONS = {
-  "UI and storage": [
-    "src/components/chat-workspace.tsx",
-    "src/components/account-form.tsx",
-    "src/components/answer-paint.tsx",
-    "src/lib/storage.ts",
-    "src/lib/account-storage.ts",
-    "src/lib/models.ts",
-    "src/lib/server.ts",
-    "src/lib/supabase/server.ts",
-  ],
-};
-
 const SHARED_UTILITIES = "src/lib/shared/**/*.ts";
 
 export default tseslint.config(
@@ -24,10 +11,6 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "never" }],
     },
-  },
-  {
-    files: Object.values(TEMPORARY_EXEMPTIONS).flat(),
-    rules: { "@typescript-eslint/consistent-type-assertions": "off" },
   },
   {
     files: [SHARED_UTILITIES],
