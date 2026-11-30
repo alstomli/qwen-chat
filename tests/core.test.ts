@@ -119,6 +119,11 @@ test("backend validates all settings and rejects contradictory budgets", () => {
   assert.throws(() => validateInput({ messages: [{ role: "user", content: "Hello" }], max_tokens: 7680, settings }));
 });
 
+test("validated settings never carry keys outside the known settings", () => {
+  assert.throws(() => validateSettings({ ...DEFAULT_SETTINGS, extra: "forwarded" }), /Unknown chat setting/);
+  assert.deepEqual(Object.keys(validateSettings({ outputTokens: 512 })).sort(), Object.keys(DEFAULT_SETTINGS).sort());
+});
+
 test("history fitting removes whole exchanges and accounts for UTF-8 and request overhead", () => {
   const messages = [{ role: "user", content: "old" }, { role: "assistant", content: "answer" }, { role: "user", content: "你好 🌱" }];
   const settings = { ...DEFAULT_SETTINGS, historyMessages: 1 };

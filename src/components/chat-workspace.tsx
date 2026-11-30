@@ -37,6 +37,7 @@ const starters = [
   { icon: Code2, label: "Build something useful", text: "Write a small Python function that reads a CSV file and summarizes its numeric columns. Explain each step.", caption: "Work through code, step by step" },
 ];
 const uid = () => crypto.randomUUID();
+const ignoreStorageFailure = () => {};
 const logo = <span className="qwen-symbol" aria-hidden="true">✳</span>;
 
 export default function ChatWorkspace({ userId, email, canUseAdvancedSettings }: { userId: string; email: string; canUseAdvancedSettings: boolean }) {
@@ -454,7 +455,7 @@ export default function ChatWorkspace({ userId, email, canUseAdvancedSettings }:
   const visibleChats = historyChats.filter(chat => chat.title.toLowerCase().includes(search.toLowerCase()));
   function dismissHistoryNotice() {
     setHistoryNotice(false);
-    try { localStorage.setItem(accountStorageKey(HISTORY_NOTICE_KEY, userId), "dismissed"); } catch {}
+    try { localStorage.setItem(accountStorageKey(HISTORY_NOTICE_KEY, userId), "dismissed"); } catch { ignoreStorageFailure(); }
   }
   async function downloadHistory(format: "json" | "md", all = false) {
     setExporting(true);

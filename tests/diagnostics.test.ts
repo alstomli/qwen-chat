@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diagnosticsAllowed } from "../src/lib/server";
-import { DIAGNOSTICS_HEADER, parseDiagnosticHeader, parseTimingEvent, diagnosticValues, diagnosticsCsv, type DiagnosticRecord } from "../src/lib/diagnostics";
+import { DIAGNOSTICS_HEADER, parseDiagnosticHeader, parseTimingEvent, diagnosticValues, diagnosticsCsv, rowsToCsv, type DiagnosticRecord } from "../src/lib/diagnostics";
 import { consumeCompletion } from "../src/lib/protocol";
 import { DEFAULT_SETTINGS, SETTINGS_MAX } from "../src/lib/chat-settings";
 import { adminIds, cookieHeader, issueSession, authResponse } from "./auth-fixture";
@@ -131,4 +131,9 @@ test("API forwards diagnostics only with both opt-ins, including errors, and rep
     for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
     Object.assign(process.env, savedEnv);
   }
+});
+
+test("rowsToCsv orders every row by the first row's header keys", () => {
+  const csv = rowsToCsv([{ a: 1, b: "x" }, { b: "y", a: 2 }]);
+  assert.equal(csv, '"a","b"\r\n"1","x"\r\n"2","y"\r\n');
 });
