@@ -1,20 +1,6 @@
 import tseslint from "typescript-eslint";
 
 const TEMPORARY_EXEMPTIONS = {
-  "request parsing and auth": [
-    "src/lib/protocol.ts",
-    "src/lib/chat-settings.ts",
-    "src/lib/settings-access.ts",
-    "src/lib/image-input.ts",
-    "src/lib/image-request.ts",
-    "src/lib/model-status.ts",
-    "src/app/api/chat/route.ts",
-    "src/app/auth/callback/route.ts",
-    "src/lib/auth.ts",
-    "src/lib/google-user.ts",
-    "src/lib/registration.ts",
-    "src/lib/request-deadline.ts",
-  ],
   "stored records and diagnostics": [
     "src/lib/generated-image.ts",
     "src/lib/image-reference.ts",
