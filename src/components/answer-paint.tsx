@@ -1,7 +1,6 @@
 "use client";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
-/** A visible paint opportunity after React commits answer text, not a compositor timestamp. */
 export function AnswerPaint({ messageId, onPaint, children }: {
   messageId: string; onPaint?: (id: string, observed: number) => void; children: ReactNode;
 }) {

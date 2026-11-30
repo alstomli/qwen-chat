@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { authConfig } from "./supabase/config";
 import { isVerifiedGoogleUser } from "./google-user";
 import { canUseAdvancedSettings } from "./settings-access";
+const leaveRefreshCookiesToProxy = () => {};
 export type AuthenticatedPrincipal = { userId: string; canUseAdvancedSettings: boolean };
 const canonicalUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function requestPrincipal(request: Request, signal?: AbortSignal): Promise<AuthenticatedPrincipal | null> {
@@ -15,8 +16,7 @@ export async function requestPrincipal(request: Request, signal?: AbortSignal): 
         const index = cookie.indexOf("=");
         return { name: cookie.slice(0, index).trim(), value: cookie.slice(index + 1).trim() };
       }).filter(cookie => cookie.name),
-      // Proxy owns refresh cookies; do not share this client between requests.
-      setAll: () => {},
+      setAll: leaveRefreshCookiesToProxy,
     } });
     const { data, error } = await supabase.auth.getUser();
     if (error || !isVerifiedGoogleUser(data.user)) return null;
@@ -35,8 +35,7 @@ export function sameOrigin(request: Request) {
   try {
     const source = new URL(origin);
     const target = new URL(request.url);
-    // Next may normalize the internal request URL to localhost in development.
-    // The HTTP Host identifies the browser-facing destination.
-    return source.host === (request.headers.get("host") ?? target.host) && source.protocol === target.protocol;
+    const browserFacingHost = request.headers.get("host") ?? target.host;
+    return source.host === browserFacingHost && source.protocol === target.protocol;
   } catch { return false; }
 }
