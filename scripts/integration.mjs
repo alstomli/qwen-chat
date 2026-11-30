@@ -16,9 +16,10 @@ const password = randomBytes(24).toString('hex');
 assert.ok(!imageInput || fixturePython, 'Set CHAT_TEST_FIXTURE_PYTHON for the image input integration check');
 let authFixture; let server; let logs = '';
 const fixtures = [];
-// Keep the test runner alive while native fetch uses unreferenced timeout handles.
 const keepAlive = setInterval(() => {}, 1000);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const GATEWAY_RATE_WINDOW_MS = 60_000;
+const waitForGatewayRateWindow = () => sleep(GATEWAY_RATE_WINDOW_MS);
 async function waitFor(url, headers = {}) {
   for (let i = 0; i < 60; i++) {
     try { const r = await fetch(url, { headers, signal: AbortSignal.timeout(1000) }); if (r.ok) return; } catch {}
@@ -47,7 +48,6 @@ function startFixture(modelPort, port, vision = false) {
 }
 try {
   authFixture = await startAuthFixture();
-  // Exercise admin diagnostics/settings using a disposable local identity only.
   authFixture.users.get('test@example.com').user.id = '71fd4edb-4aeb-472c-a96b-3b2fdeb4f285';
   if (fixturePython) {
     startFixture('18000', '18001', imageInput);
@@ -68,8 +68,6 @@ try {
   assert.equal((await fetch(base + '/api/login', { method: 'POST', headers, body: JSON.stringify({ password }) })).status, 410);
   const session = authFixture.issue(authFixture.users.get('test@example.com').user);
   const cookie = 'sb-127-auth-token=base64-' + Buffer.from(JSON.stringify(session)).toString('base64url'); headers.Cookie = cookie;
-  // Each fixture identity has an independent verified UUID; a new session for the
-  // same identity must still consume the same account quota.
   const accountHeaders = (email, admin = false) => {
     const user = authFixture.users.get(email)?.user ?? authFixture.addUser(email);
     if (admin) user.id = 'd06b78ab-e282-4760-8698-884ec5b5fc85';
@@ -159,7 +157,6 @@ try {
       pending[0].abort.abort(); await pending[0].result;
       await admissionIs(2, 5);
       response = await fetch(base + '/api/chat', { method: 'POST', headers: globalHeaders[9], body: JSON.stringify({ messages: [{ role: 'user', content: 'Queue timeout' }], max_tokens: 128, settings: { timeoutSeconds: 1, outputTokens: 128 } }) });
-      // The proxy and gateway share one budget; either may expire first.
       assert.equal(response.status, 504); assert.match((await response.json()).error, /timed out while waiting/);
       await admissionIs(2, 5);
       console.log('PASS: Two simultaneous HTTP streams, per-account active/waiting caps, six global waiters, queue-full message, queued disconnect, and bounded wait');
@@ -172,8 +169,7 @@ try {
     response = await fetch(base + '/api/chat', { method: 'POST', headers: globalHeaders[8], body: JSON.stringify({ messages: [{ role: 'user', content: 'After queue cleanup' }] }) });
     assert.equal(response.status, 200); await response.text();
     if (imageInput) {
-      // Image checks now share the sole BF16 gateway's global minute budget.
-      await sleep(60_000);
+      await waitForGatewayRateWindow();
       const { checkImageInput } = await import('./check-image-input.mjs');
       await checkImageInput({ base, gateway: imageGateway, token, headers: globalHeaders[9], authFixture });
     }
@@ -183,13 +179,10 @@ try {
     if (process.env.CHAT_TEST_PLAYWRIGHT) {
       const { checkAccounts } = await import('./check-accounts.mjs');
       await checkAccounts(base, authFixture, admissionIs);
-      // Earlier protocol checks intentionally exhaust the gateway's global rate window.
-      await sleep(60_000);
+      await waitForGatewayRateWindow();
       const { checkCloudHistory } = await import('./check-cloud-history.mjs');
       await checkCloudHistory(base, authFixture);
-      // Protocol/account checks share the real gateway's global 60-second rate window.
-      // Let that window expire before the independent concurrent-stream UI check.
-      await sleep(60_000);
+      await waitForGatewayRateWindow();
       const { checkBrowserTimings } = await import('./check-browser-timings.mjs');
       await checkBrowserTimings(base, authFixture, admissionIs);
     }
