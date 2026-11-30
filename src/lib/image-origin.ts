@@ -1,8 +1,8 @@
 type OriginStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const key = (userId: string, requestId: string) => `kiddo.image-origin.v1:${userId}:${requestId}`;
+function ignoreStorageFailure() {}
 function browserStorage(): OriginStorage | undefined { try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return; } }
 
-/** Kept outside cloud history: metadata alone never starts/retrieves GPU work. */
 export function ownsImageRequest(userId: string, requestId: string, storage = browserStorage()) {
   try { return storage?.getItem(key(userId, requestId)) === "origin"; } catch { return false; }
 }
@@ -14,5 +14,5 @@ export function rememberImageRequest(userId: string, requestId: string, storage 
   } catch { throw new Error("This browser couldn't save the image request. Free up browser storage before generating an image."); }
 }
 export function forgetImageRequest(userId: string, requestId: string, storage = browserStorage()) {
-  try { storage?.removeItem(key(userId, requestId)); } catch { /* Never grant ownership after a failed read. */ }
+  try { storage?.removeItem(key(userId, requestId)); } catch { ignoreStorageFailure(); }
 }

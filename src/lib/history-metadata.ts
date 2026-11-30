@@ -1,4 +1,3 @@
-/** Passive source metadata retained when loading, saving, and exporting older chats. */
 export type SourceMetadata = { id: number; heading: string; url: string };
 
 export function parseSourceMetadata(value: unknown): SourceMetadata[] | undefined {

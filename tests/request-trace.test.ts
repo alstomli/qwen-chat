@@ -60,3 +60,8 @@ test("web validator drains coalesced complete frames before applying pending fra
  const text=status+('data: {"choices":[{"delta":{"content":"'+"x".repeat(1000)+'"}}]}\n\n').repeat(400)+done+'data: [DONE]\n\n';
  assert.equal(await new Response(validatedWebStream(stream(text))).text(),text);
 });
+test("array-wrapped phase or kind is rejected instead of coerced to its only member", () => {
+  const good = request("x");
+  for (const bad of [{ ...good, phase: ["Planning 1"] }, { ...good, kind: ["request"] }])
+    assert.throws(() => parseFailureTrace({ version: 1, requestId: id, complete: false, reason: "r", records: [bad] }, id), /Invalid trace record/, "wrapped enum values must not pass as strings");
+});

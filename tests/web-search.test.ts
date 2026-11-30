@@ -149,3 +149,13 @@ test("automatic direct answers do not claim a search or strip ordinary links", (
   assert.match(exported, /Reply: completed/);
   assert.doesNotMatch(exported, /Web search: completed/);
 });
+
+test("array-wrapped enum values are rejected instead of coerced to their only member", () => {
+  const messages = [{ role: "user", content: "hi" }];
+  assert.throws(() => validateInput({ messages, webSearch: { version: 1, mode: ["auto"] } }), Error, "mode wrapped in an array must not pass as auto");
+  assert.equal(parseWebMetadata({ ...metadata, outcome: ["completed"] }), undefined, "outcome wrapped in an array must not pass as completed");
+  assert.throws(() => webEventReader().read("web-status", { version: 1, runId: "run1", sequence: 1, status: ["planning"] }), Error, "status wrapped in an array must not pass as planning");
+  assert.throws(() => webEventReader().read("web-complete", { version: 1, runId: "run1", sequence: 1, outcome: ["completed"] }), Error, "outcome wrapped in an array must not pass as completed");
+  const event = webEventReader().read("web-complete", { version: 1, runId: "run1", sequence: 1, outcome: "failed", reason: ["no_web_evidence"] });
+  assert.equal("reason" in event, false, "reason wrapped in an array must be dropped");
+});
